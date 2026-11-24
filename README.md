@@ -3,7 +3,7 @@
 [![GitHub repository](https://img.shields.io/badge/GitHub-CloudComponents-181717?style=flat-square&logo=github)](https://github.com/angrymonkeycloud/CloudComponents)
 [![Demo deployment](https://img.shields.io/github/actions/workflow/status/angrymonkeycloud/CloudComponents/deploy.yml?branch=main&style=flat-square&label=Demo)](https://github.com/angrymonkeycloud/CloudComponents/actions/workflows/deploy.yml)
 [![Live demo](https://img.shields.io/badge/Demo-Live-0074D9?style=flat-square)](https://angrymonkeycloud.github.io/CloudComponents/)
-[![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-11-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Blazor](https://img.shields.io/badge/UI-Blazor-5C2D91?style=flat-square&logo=blazor&logoColor=white)](https://dotnet.microsoft.com/apps/aspnet/web-apps/blazor)
 [![License](https://img.shields.io/badge/License-MIT-2F855A?style=flat-square)](LICENSE)
 

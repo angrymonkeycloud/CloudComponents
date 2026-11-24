@@ -3,7 +3,7 @@
 [![GitHub repository](https://img.shields.io/badge/GitHub-CloudComponents-181717?style=flat-square&logo=github)](https://github.com/angrymonkeycloud/CloudComponents)
 [![NuGet](https://img.shields.io/nuget/v/AngryMonkey.CloudComponents.VideoPlayer?style=flat-square&logo=nuget)](https://www.nuget.org/packages/AngryMonkey.CloudComponents.VideoPlayer)
 [![NuGet downloads](https://img.shields.io/nuget/dt/AngryMonkey.CloudComponents.VideoPlayer?style=flat-square&logo=nuget)](https://www.nuget.org/packages/AngryMonkey.CloudComponents.VideoPlayer)
-[![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-11-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Blazor](https://img.shields.io/badge/UI-Blazor-5C2D91?style=flat-square&logo=blazor&logoColor=white)](https://dotnet.microsoft.com/apps/aspnet/web-apps/blazor)
 [![License](https://img.shields.io/badge/License-MIT-2F855A?style=flat-square)](../LICENSE)
 A standalone Blazor component library providing a fully-featured HTML5 video player with HLS live-stream support, casting, and a rich controls UI.
