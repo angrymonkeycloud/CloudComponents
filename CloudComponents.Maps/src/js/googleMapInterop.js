@@ -58,6 +58,9 @@ function ensureGoogleMapStyles() {
         .cloud-google-map-popup strong { font-size: 15px; }
         .cloud-google-map-popup-image { width: 100%; max-height: 140px; object-fit: cover; border-radius: 8px; }
         .cloud-google-map-popup-link { justify-self: start; margin-top: 4px; padding: 7px 11px; border-radius: 7px; background: #0b57d0; color: #fff; text-decoration: none; }
+        .cloud-map-zoom-hint { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; padding: 16px; background: rgba(15, 23, 42, .45); color: #fff; font: 600 14px/1.4 system-ui,sans-serif; text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s ease; }
+        .cloud-map-zoom-hint._visible { opacity: 1; }
+        html.cloud-map-fullscreen-open, html.cloud-map-fullscreen-open body { overflow: hidden !important; scrollbar-gutter: auto !important; }
     `;
     document.head.appendChild(style);
 }
@@ -179,6 +182,261 @@ function reverseResult(result) {
         localName: city?.long_name ?? district?.long_name ?? null,
         freeformAddress: result?.formatted_address ?? null
     };
+}
+
+// A place name compared loosely: case, accents, "El" / "Al", spaces, punctuation and doubled letters aside, so Google's
+// "Tallet Khayat" is "Tallet El Khayyat"
+function looseName(name) {
+    return String(name ?? "")
+        .normalize("NFD").replace(/[̀-ͯ]/g, "")
+        .toLowerCase()
+        .replace(/\b(el|al|the)\b/g, " ")
+        .replace(/[^a-z0-9؀-ۿ]+/g, "")
+        .replace(/(.)\1+/g, "$1");
+}
+
+// The address at a point, part by part. Each part comes from the most precise result that has it: the street address
+// result carries the neighbourhood and the city, a locality result only the city.
+function locationAddress(results) {
+    const first = (...types) => {
+        for (const result of results ?? []) {
+            const component = addressComponent(result, ...types);
+            if (component)
+                return component;
+        }
+        return null;
+    };
+
+    // A place's own result names it best: the street result may spell the city "Bayrut", the city's own result "Beirut"
+    const named = (...types) => {
+        for (const type of types) {
+            const own = (results ?? []).find(result => result.types?.includes(type));
+            const component = own ? addressComponent(own, type) : null;
+            if (component)
+                return component;
+        }
+        return first(...types);
+    };
+
+    const country = named("country");
+    const state = named("administrative_area_level_1");
+    const county = named("administrative_area_level_2");
+    const city = named("locality", "postal_town", "administrative_area_level_3");
+    const area = named("neighborhood", "sublocality_level_1", "sublocality", "administrative_area_level_4");
+    const route = first("route");
+
+    // An area is a part of the city (Achrafieh, Hamra), never a street: a "neighbourhood" named like a street there (Google
+    // lists Tallet El Khayyat as both) is the street, so the place stays the city and the street shows under it
+    const streets = new Set((results ?? [])
+        .flatMap(result => result.address_components ?? [])
+        .filter(component => component.types?.includes("route"))
+        .map(component => looseName(component.long_name)));
+    const areaIsStreet = !!area && streets.has(looseName(area.long_name));
+    const streetNumber = first("street_number");
+    const postalCode = first("postal_code");
+
+    // A plus code (e.g. "V3H5+2X Beirut") is no address to show people
+    const formatted = (results ?? []).find(result => !result.types?.includes("plus_code"))?.formatted_address ?? null;
+
+    return {
+        countryCode: country?.short_name ?? null,
+        countryName: country?.long_name ?? null,
+        subdivisionName: state?.long_name ?? null,
+        subdivisionCode: state && state.short_name !== state.long_name ? state.short_name : null,
+        district: county?.long_name ?? null,
+        city: city?.long_name ?? null,
+        area: area && !areaIsStreet && looseName(area.long_name) !== looseName(city?.long_name) ? area.long_name : null,
+        street: route && route.long_name !== "Unnamed Road" ? route.long_name : null,
+        streetNumber: streetNumber?.long_name ?? null,
+        postalCode: postalCode?.long_name ?? null,
+        formattedAddress: formatted
+    };
+}
+
+async function reverseAddress(controller, latitude, longitude) {
+    const response = await controller.geocoder.geocode({ location: { lat: latitude, lng: longitude } });
+    return response.results?.length ? locationAddress(response.results) : null;
+}
+
+// ── Zoom, fullscreen and pin moves ──────────────────────────────────────
+// The map never zooms on a plain wheel turn while it sits in a page (the page scrolls instead); Ctrl, Shift or ⌘ with
+// the wheel zooms, and so does any wheel in fullscreen. With keepCenterOnZoom every zoom (wheel, double click, pinch,
+// buttons) turns around the centre, so a center pin stays on the place it marks.
+
+// Who moved a center-pin map: the person (dragging, arrow keys, a search result, "locate me", a zoom that moves the
+// centre) or the host's code (the first view, setCenter, fitting bounds). Told by the gesture itself, not by timing, so a
+// slow first load is never taken for the person's choice.
+function markMovedByCode(controller) {
+    controller.personMoved = false;
+}
+
+function markMovedByPerson(controller) {
+    controller.personMoved = true;
+}
+
+function zoomTo(controller, zoom, anchorEvent) {
+    const map = controller.map;
+    const min = controller.options.minZoom ?? 1;
+    const max = controller.options.maxZoom ?? 21;
+    const target = Math.max(min, Math.min(max, zoom));
+    const current = map.getZoom() ?? target;
+
+    if (target === current)
+        return;
+
+    if (controller.options.keepCenterOnZoom !== false || !anchorEvent) {
+        map.setZoom(target);
+        return;
+    }
+
+    // Zooming around the cursor moves the centre: the pin lands somewhere else
+    markMovedByPerson(controller);
+
+    // Around the cursor: the point under it stays under it
+    const projection = map.getProjection();
+    const bounds = map.getBounds();
+    const center = map.getCenter();
+
+    if (!projection || !bounds || !center) {
+        map.setZoom(target);
+        return;
+    }
+
+    const rect = map.getDiv().getBoundingClientRect();
+    const scale = 2 ** current;
+    const centerPoint = projection.fromLatLngToPoint(center);
+    const offsetX = (anchorEvent.clientX - rect.left - rect.width / 2) / scale;
+    const offsetY = (anchorEvent.clientY - rect.top - rect.height / 2) / scale;
+    const cursorPoint = new google.maps.Point(centerPoint.x + offsetX, centerPoint.y + offsetY);
+    const ratio = 2 ** (current - target);
+    const newCenter = projection.fromPointToLatLng(new google.maps.Point(cursorPoint.x - offsetX * ratio, cursorPoint.y - offsetY * ratio));
+
+    map.setZoom(target);
+    map.setCenter(newCenter);
+}
+
+function showZoomHint(controller) {
+    const host = controller.map.getDiv().parentElement;
+    if (!host || !controller.options.zoomHintText)
+        return;
+
+    let hint = host.querySelector(":scope > .cloud-map-zoom-hint");
+    if (!hint) {
+        hint = document.createElement("div");
+        hint.className = "cloud-map-zoom-hint";
+        hint.setAttribute("aria-hidden", "true");
+        host.appendChild(hint);
+    }
+
+    hint.textContent = controller.options.zoomHintText;
+    hint.classList.add("_visible");
+    clearTimeout(controller.zoomHintTimer);
+    controller.zoomHintTimer = setTimeout(() => hint.classList.remove("_visible"), 1400);
+}
+
+function attachZoomHandling(controller) {
+    const element = controller.map.getDiv();
+    let accumulated = 0;
+    let lastStep = 0;
+
+    const onWheel = event => {
+        const interactions = controller.options.interactions ?? {};
+        if (controller.options.interactive === false || interactions.touch === false)
+            return;
+
+        const allowed = controller.fullscreen || interactions.scrollZoom === true || event.ctrlKey || event.shiftKey || event.metaKey;
+        if (!allowed) {
+            showZoomHint(controller);
+            return; // the page scrolls
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        // Shift turns a vertical wheel into a horizontal one in some browsers
+        const raw = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+        const delta = event.deltaMode === 1 ? raw * 16 : event.deltaMode === 2 ? raw * 400 : raw;
+        accumulated += delta;
+
+        // A wheel notch is about 100; a trackpad pinch sends many small steps
+        const now = Date.now();
+        if (Math.abs(accumulated) < 60 || now - lastStep < 90)
+            return;
+
+        const step = accumulated > 0 ? -1 : 1;
+        accumulated = 0;
+        lastStep = now;
+        zoomTo(controller, (controller.map.getZoom() ?? 0) + step, event);
+    };
+
+    // Pinch: the centre is put back after each zoom step, so the pin does not drift with the fingers
+    const onTouchStart = event => {
+        if (event.touches?.length === 2 && controller.options.keepCenterOnZoom !== false)
+            controller.pinchCenter = controller.map.getCenter();
+    };
+    const onTouchEnd = event => {
+        if (!event.touches || event.touches.length < 2)
+            controller.pinchCenter = null;
+    };
+
+    // Panning with the arrow keys moves the centre as dragging does
+    const onKeyDown = event => {
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key))
+            markMovedByPerson(controller);
+    };
+
+    element.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    element.addEventListener("keydown", onKeyDown);
+    addListener(controller, controller.map, "dragstart", () => markMovedByPerson(controller));
+    element.addEventListener("touchstart", onTouchStart, { passive: true });
+    element.addEventListener("touchend", onTouchEnd, { passive: true });
+    element.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    addListener(controller, controller.map, "zoom_changed", () => {
+        if (controller.pinchCenter)
+            controller.map.setCenter(controller.pinchCenter);
+    });
+
+    // Double click zooms in around the centre (Google's own would zoom toward the click)
+    addListener(controller, controller.map, "dblclick", () => {
+        if (controller.options.keepCenterOnZoom !== false && controller.options.interactions?.dblClickZoom !== false)
+            zoomTo(controller, (controller.map.getZoom() ?? 0) + 1);
+    });
+
+    controller.zoomCleanup = () => {
+        element.removeEventListener("wheel", onWheel, { capture: true });
+        element.removeEventListener("keydown", onKeyDown);
+        element.removeEventListener("touchstart", onTouchStart);
+        element.removeEventListener("touchend", onTouchEnd);
+        element.removeEventListener("touchcancel", onTouchEnd);
+        clearTimeout(controller.zoomHintTimer);
+    };
+}
+
+function setFullscreen(controller, on) {
+    const center = controller.map.getCenter();
+    controller.fullscreen = !!on;
+    document.documentElement.classList.toggle("cloud-map-fullscreen-open", controller.fullscreen);
+    setInteractions(controller, controller.options.interactions ?? {});
+
+    // The map is resized by the page; keep it on the same place
+    requestAnimationFrame(() => {
+        if (controller.disposed || !center)
+            return;
+        markMovedByCode(controller);
+        controller.map.setCenter(center);
+    });
+
+    if (controller.fullscreen && !controller.escapeListener) {
+        controller.escapeListener = event => {
+            if (event.key === "Escape")
+                controller.dotNet.invokeMethodAsync("NotifyFullscreenExitRequestedAsync");
+        };
+        document.addEventListener("keydown", controller.escapeListener);
+    } else if (!controller.fullscreen && controller.escapeListener) {
+        document.removeEventListener("keydown", controller.escapeListener);
+        controller.escapeListener = null;
+    }
 }
 
 function markerPopupHtml(marker) {
@@ -307,8 +565,13 @@ function attachMapEvents(controller) {
         if (controller.options.addMarkerTrigger !== "center")
             return;
         const center = controller.map.getCenter();
-        if (center)
-            controller.dotNet.invokeMethodAsync("NotifyCenterPinChangedAsync", center.lat(), center.lng());
+        if (!center)
+            return;
+
+        // A move the host made (the first view, setCenter, fit to bounds) is told apart from one the person made
+        const byUser = !!controller.personMoved;
+        controller.personMoved = false;
+        controller.dotNet.invokeMethodAsync("NotifyCenterPinChangedAsync", center.lat(), center.lng(), byUser);
     });
 
     const element = controller.map.getDiv();
@@ -540,11 +803,25 @@ function matchesEntityType(result, entityType) {
     return true;
 }
 
+// Each part from the most precise result that has it (see locationAddress), so a point in Achrafieh gives the
+// neighbourhood as well as Beirut, even when the first result is only a plus code or a street.
 async function reverseGeocode(controller, latitude, longitude) {
-    const response = await controller.geocoder.geocode({ location: { lat: latitude, lng: longitude } });
-    const result = response.results?.[0];
-    return result ? reverseResult(result) : null;
+    const address = await reverseAddress(controller, latitude, longitude);
+
+    return address ? {
+        countryCode: address.countryCode,
+        countrySubdivisionCode: address.subdivisionCode ?? address.subdivisionName,
+        countrySecondarySubdivision: address.district,
+        municipality: address.city,
+        municipalitySubdivision: address.area,
+        postalCode: address.postalCode,
+        localName: address.city ?? address.area,
+        freeformAddress: address.formattedAddress
+    } : null;
 }
+
+// A Google plus code at the start of an address ("VGQF+59P, Beirut"): a grid reference, not an address to show people
+const plusCodePrefix = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,}\s*,?\s*/i;
 
 async function search(controller, query, limit, countries = [], usePlaces = false) {
     if (usePlaces) {
@@ -557,8 +834,11 @@ async function search(controller, query, limit, countries = [], usePlaces = fals
             await place.fetchFields({ fields: ["location", "viewport", "formattedAddress", "displayName"] });
             if (!place.location) return null;
             const viewport = place.viewport?.toJSON();
+            // The place's name first ("Sassine Square"), then where it is ("Beirut, Lebanon"), without a plus code
+            const name = place.displayName || "";
+            const where = (place.formattedAddress || "").replace(plusCodePrefix, "").trim();
             return {
-                address: place.formattedAddress || place.displayName, description: place.displayName,
+                address: name || where, description: where && where !== name ? where : null,
                 latitude: place.location.lat(), longitude: place.location.lng(),
                 north: viewport?.north ?? place.location.lat(), south: viewport?.south ?? place.location.lat(),
                 east: viewport?.east ?? place.location.lng(), west: viewport?.west ?? place.location.lng(), geometryId: place.id
@@ -758,12 +1038,18 @@ function setControls(controller, controls) {
 
 function setInteractions(controller, interactions) {
     controller.options.interactions = interactions;
+
+    // One finger moves the map in fullscreen, for a center pin, or when the host asks; otherwise two fingers do, so a
+    // page with a map in it still scrolls under one finger
+    const greedy = controller.fullscreen || interactions.scrollZoom === true || controller.options.oneFingerPan === true;
+
     controller.map.setOptions({
         draggable: interactions.dragPan !== false,
-        scrollwheel: interactions.scrollZoom === true,
-        disableDoubleClickZoom: interactions.dblClickZoom === false,
+        // The wheel is handled by attachZoomHandling (Ctrl/Shift to zoom in a page, centre kept)
+        scrollwheel: false,
+        disableDoubleClickZoom: interactions.dblClickZoom === false || controller.options.keepCenterOnZoom !== false,
         keyboardShortcuts: interactions.keyboard !== false,
-        gestureHandling: interactions.touch === false ? "none" : (interactions.scrollZoom ? "greedy" : "cooperative")
+        gestureHandling: interactions.touch === false ? "none" : (greedy ? "greedy" : "cooperative")
     });
 }
 
@@ -790,15 +1076,22 @@ export async function createMap(dotNet, options) {
         tilt: options.pitch,
         minZoom: options.minZoom,
         maxZoom: options.maxZoom,
+        // Kept on the bounds (one country): no panning away, no zooming out past them whole
+        restriction: options.restriction ? { latLngBounds: options.restriction, strictBounds: false } : undefined,
         clickableIcons: false,
         disableDefaultUI: true
     });
 
     const controller = createController(dotNet, map, options);
     controller.geocoder = new google.maps.Geocoder();
+    controller.fullscreen = false;
     setControls(controller, options.controls);
     setInteractions(controller, options.interactions);
     attachMapEvents(controller);
+    attachZoomHandling(controller);
+
+    // The first view is the host's, not a place the person chose
+    markMovedByCode(controller);
     if (options.showTrafficFlow || options.showTrafficIncidents)
         controller.trafficLayer = new google.maps.TrafficLayer({ map });
 
@@ -815,6 +1108,9 @@ export async function createMap(dotNet, options) {
         addAdministrativeBoundary: (id, query, types, country, color) => addAdministrativeBoundary(controller, id, query, types, country, color),
         geocode: (query, entityType, countrySet) => geocode(controller, query, entityType, countrySet),
         reverseGeocode: (latitude, longitude) => reverseGeocode(controller, latitude, longitude),
+        reverseAddress: (latitude, longitude) => reverseAddress(controller, latitude, longitude),
+        zoomBy: step => zoomTo(controller, (map.getZoom() ?? 0) + step),
+        setFullscreen: on => setFullscreen(controller, on),
         search: (query, limit, countries, usePlaces) => search(controller, query, limit, countries, usePlaces),
         searchMunicipalities: (query, countryCode, limit, offset) => searchMunicipalities(controller, query, countryCode, limit, offset),
         getBrowserLocation: () => new Promise(resolve => {
@@ -829,11 +1125,16 @@ export async function createMap(dotNet, options) {
         }),
         getPolygon: geometryId => polygonByPlaceId(controller, geometryId),
         resolveBoundary: (query, entityType, countrySet) => resolveBoundary(controller, query, entityType, countrySet),
-        setCenter: (latitude, longitude, zoom) => {
+        // byUser: the person asked for this move (a search result, their location), so a center pin counts it as theirs
+        setCenter: (latitude, longitude, zoom, byUser) => {
+            if (byUser) markMovedByPerson(controller); else markMovedByCode(controller);
             map.setCenter({ lat: latitude, lng: longitude });
             if (zoom != null) map.setZoom(zoom);
         },
-        setBounds: (south, west, north, east, padding) => fitBounds(controller, south, west, north, east, padding),
+        setBounds: (south, west, north, east, padding, byUser) => {
+            if (byUser) markMovedByPerson(controller); else markMovedByCode(controller);
+            fitBounds(controller, south, west, north, east, padding);
+        },
         setStyle: async style => {
             options.style = style;
             map.setMapTypeId(googleMapType(style));
@@ -867,6 +1168,8 @@ export async function createMap(dotNet, options) {
                     strokeWeight: 3
                 }
             });
+            // The person asked for their location: on a center-pin map it is their move
+            markMovedByPerson(controller);
             map.setCenter({ lat: latitude, lng: longitude });
             if ((map.getZoom() ?? 0) < 15) map.setZoom(15);
         },
@@ -891,6 +1194,11 @@ export async function createMap(dotNet, options) {
             for (const listener of controller.listeners) listener.remove();
             controller.listeners.length = 0;
             controller.touchCleanup?.();
+            controller.zoomCleanup?.();
+            if (controller.escapeListener)
+                document.removeEventListener("keydown", controller.escapeListener);
+            if (controller.fullscreen)
+                document.documentElement.classList.remove("cloud-map-fullscreen-open");
             clearTimeout(controller.longPressTimer);
             element.replaceChildren();
         }

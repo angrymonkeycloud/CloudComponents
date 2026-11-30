@@ -1,0 +1,175 @@
+// The location picker's card and hint, laid over the map (inside its frame, so they stay in fullscreen).
+// The card leaves the bottom-right corner to the map's "locate me" and zoom buttons.
+// Hosts can set --cloudcomponents-map-pin-color for the pin, --cloudcomponents-map-accent for the buttons and
+// --cloudcomponents-map-accent-ink for the text on them.
+
+@accent: var(--cloudcomponents-map-accent, #0078d4);
+@accent-ink: var(--cloudcomponents-map-accent-ink, #fff);
+@font: system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+.locationpicker {
+    position: relative;
+    width: 100%;
+}
+
+// Centred in the space left of the map's buttons (bottom right)
+.locationpicker-hint {
+    position: absolute;
+    left: 10px;
+    right: 52px;
+    bottom: 10px;
+    z-index: 5;
+    width: fit-content;
+    max-width: 380px;
+    margin: 0 auto;
+    padding: 6px 12px;
+    font: 500 12px/1.35 @font;
+    color: #fff;
+    text-align: center;
+    background: rgba(17, 24, 39, .82);
+    border-radius: 14px;
+    pointer-events: none;
+}
+
+.locationpicker-card {
+    position: absolute;
+    left: 10px;
+    right: 52px;
+    bottom: 10px;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 380px;
+    padding: 10px;
+    font-family: @font;
+    background: rgba(255, 255, 255, .98);
+    border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, .2), 0 0 0 1px rgba(0, 0, 0, .05);
+}
+
+// On a phone-sized map the map's buttons move to the top (GoogleMap), so the card and the hint take the whole width
+@container cloud-map (max-width: 480px) {
+    .locationpicker-card,
+    .locationpicker-hint {
+        right: 10px;
+    }
+}
+
+.locationpicker-card-place {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+
+    > svg {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        margin-top: 1px;
+        fill: none;
+        stroke: @accent;
+        stroke-width: 2;
+    }
+
+    span {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    strong {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+        color: #111827;
+    }
+
+    small {
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: #6b7280;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+// The street under the place, a little darker than other details
+.locationpicker-card-place .locationpicker-card-street {
+    margin-top: 1px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #374151;
+}
+
+// A place outside the allowed countries: said plainly, and the choice buttons are off
+.locationpicker-card-outside {
+    margin: 0;
+    font: 600 12px/1.35 @font;
+    color: #b91c1c;
+}
+
+.locationpicker-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    button {
+        flex: 1 1 auto;
+        min-height: 30px;
+        padding: 0 12px;
+        font: 600 12px/1 @font;
+        border-radius: 7px;
+        cursor: pointer;
+        transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+
+        &:focus-visible {
+            outline: 2px solid @accent;
+            outline-offset: 2px;
+        }
+
+        &:disabled {
+            opacity: .55;
+            cursor: default;
+        }
+    }
+}
+
+.locationpicker-use {
+    color: @accent-ink;
+    background: @accent;
+    border: 1px solid transparent;
+
+    &:hover:not(:disabled) {
+        background: color-mix(in srgb, @accent 85%, #000);
+    }
+}
+
+.locationpicker-only {
+    color: #1f2937;
+    background: #fff;
+    border: 1px solid #d1d5db;
+
+    &:hover:not(:disabled) {
+        background: #f3f4f6;
+    }
+}
+
+.locationpicker-card-done {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font: 600 12px/1.3 @font;
+    color: #047857;
+
+    svg {
+        width: 14px;
+        height: 14px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+}

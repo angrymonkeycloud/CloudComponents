@@ -1,6 +1,8 @@
 using AngryMonkey.CloudComponents.Maps.Models;
+using AngryMonkey.CloudComponents.Maps.Options;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 namespace AngryMonkey.CloudComponents.Maps.Components;
 
@@ -23,6 +25,10 @@ public partial class GoogleMap
     [Parameter] public bool ShowSearchBox { get; set; }
 
     [Parameter] public string[] SearchCountryCodes { get; set; } = [];
+
+    // The map's own countries, else the app's (GoogleMapsOptions.SearchCountryCodes)
+    private string[] EffectiveSearchCountryCodes =>
+        SearchCountryCodes is { Length: > 0 } own ? own : GlobalOptions?.Value.SearchCountryCodes ?? [];
 
     [Parameter] public bool UsePlacesSearch { get; set; }
 
@@ -96,7 +102,7 @@ public partial class GoogleMap
         try
         {
             var results = await _controller.InvokeAsync<List<MapSearchResult>>(
-                "search", cancellationToken, [query, SearchResultLimit, SearchCountryCodes, UsePlacesSearch]);
+                "search", cancellationToken, [query, SearchResultLimit, EffectiveSearchCountryCodes, UsePlacesSearch]);
 
             if (cancellationToken.IsCancellationRequested)
                 return;
@@ -136,10 +142,15 @@ public partial class GoogleMap
         }
 
         var hasViewport = result.North > result.South && result.East > result.West;
+        IJSObjectReference controller = EnsureController();
+
+        // The person chose this place, so a center pin counts the move as theirs
         if (hasViewport)
-            await SetBoundsAsync(result.South, result.West, result.North, result.East);
-        else
-            await SetCenterAsync(result.Latitude, result.Longitude, SearchResultZoom);
+            await controller.InvokeVoidAsync("setBounds", result.South, result.West, result.North, result.East, 40, true);
+
+        // A center pin sits on the place itself, not on the middle of its viewport
+        if (!hasViewport || AddMarkerTrigger == MarkerAddTrigger.CenterPin)
+            await controller.InvokeVoidAsync("setCenter", result.Latitude, result.Longitude, hasViewport ? null : SearchResultZoom, true);
 
         await OnSearchResultSelected.InvokeAsync(result);
         StateHasChanged();

@@ -10,7 +10,9 @@
 
 Blazor Azure Maps and Google Maps components for .NET 11 with typed C# APIs for map initialization, controls, markers, regions, address-driven zones, geocoding, place search, pin-my-location, geographic location lock, location consent flow, routes, timelines, and runtime camera/style updates.
 
-> Components: `AzureMap` and `GoogleMap` in `CloudComponents.Maps.Components`.
+> Components: `AzureMap`, `GoogleMap` and `LocationPicker` (Google Maps) in `CloudComponents.Maps.Components`.
+>
+> **Choosing a place?** Use [`LocationPicker`](#location-picker-locationpicker): a center pin, search, full screen, the address found at the pin down to the neighbourhood ("Achrafieh, Beirut"), and the choice between *Use this location and address* and *Location only*.
 
 ---
 
@@ -23,6 +25,7 @@ Blazor Azure Maps and Google Maps components for .NET 11 with typed C# APIs for 
   - [1) Register Azure Maps key](#1-register-azure-maps-key)
   - [2) Import namespaces](#2-import-namespaces)
 - [Quick start](#quick-start)
+- [Location picker (`LocationPicker`)](#location-picker-locationpicker)
 - [Component API (`AzureMap`)](#component-api-azuremap)
 - [Models and options](#models-and-options)
 - [Public runtime methods](#public-runtime-methods)
@@ -187,6 +190,112 @@ In component/page:
 	}
 }
 ```
+
+---
+
+## Location picker (`LocationPicker`)
+
+The way to let people choose a place, on Google Maps. The pin stays in the middle and the map moves under it (drag,
+search, "locate me"). Each time the person stops, the address there is looked up part by part and shown on the map:
+
+- **the neighbourhood with the city** — "Achrafieh, Beirut", not only "Beirut" ([`LocationAddress.Area`](#locationaddress))
+- the street ("12 Sassine Street") under it
+
+The person then chooses:
+
+- **Use this location and address** — the host fills its address fields from the map
+- **Location only** — the pin moves, the host's address fields stay as they are
+
+### Setup
+
+```csharp
+using AngryMonkey.CloudComponents.Maps.Extensions;
+
+builder.Services.AddGoogleMaps(configuration["GoogleMaps:ApiKey"] ?? string.Empty, configuration["GoogleMaps:MapId"]);
+
+// "Locate me": the browser's location on the web, the device's in .NET MAUI (CloudComponents.Maps.Maui)
+builder.Services.AddScoped<ILocationService, WebLocationService>();      // web
+builder.Services.AddSingleton<ILocationService, MauiLocationService>();  // MAUI
+```
+
+The key needs **Maps JavaScript API**, **Geocoding API** and **Places API (New)**, and must allow the sites (and the app's
+web view, `https://0.0.0.1/*` on Android, `app://0.0.0.1/*` on iOS) it runs on.
+
+### Use
+
+```razor
+<LocationPicker Location="@_pin"
+                DefaultCenter="new MapCoordinate(33.8938, 35.5018)"
+                SearchCountryCodes="@(["LB"])"
+                OnLocationSelected="OnLocationSelected" />
+
+@code {
+    private MapCoordinate? _pin;
+
+    private void OnLocationSelected(LocationSelection selection)
+    {
+        _pin = selection.Location;
+
+        if (selection.IncludesAddress && selection.Address is LocationAddress address)
+        {
+            _address.City = address.City;   // "Beirut"
+            _address.Area = address.Area;   // "Achrafieh"
+            _address.Line1 ??= address.StreetLine;
+        }
+    }
+}
+```
+
+### What it does by default
+
+| Behaviour | Default | Change it with |
+|---|---|---|
+| Address card with *Use this location and address* / *Location only* | on | `ShowAddressCard`, `ShowAddressActions` (off: every settled move is chosen, address included), `ShowLocationOnlyAction` |
+| Search box on the map (Places, biased to `SearchCountryCodes`) | on | `ShowSearch`, `SearchPlaceholder` |
+| Full-screen button (Esc leaves full screen) | on | `ShowFullscreenButton` |
+| Locate me, zoom in / out buttons | on | `ShowCurrentLocationButton`, `ShowZoomButtons` |
+| Road / satellite switch | on | `ShowStyleToggle`, `Style` |
+| Mouse wheel scrolls the page; **Ctrl, Shift or ⌘ + wheel zooms** (any wheel in full screen), with a hint | on | `ZoomHintText` on `GoogleMap`; `ScrollZoomInteraction="true"` lets the wheel zoom |
+| Every zoom (wheel, double click, pinch, buttons) turns around the pin, so it stays on the place | on | `KeepCenterOnZoom` on `GoogleMap` |
+| One finger pans on phones | on | `OneFingerPan` on `GoogleMap` |
+| Phone-sized map (under 480px): locate me moves to the top right, zoom buttons give way to pinching, the card takes the width | on | — |
+| Places in some countries only: the map still moves freely, a pin elsewhere says so (`OutsideAllowedText`) and cannot be used | off | `AllowedCountries`, or `GoogleMapsOptions.AllowedCountries` app-wide |
+| Mouse wheel zooms without Ctrl or Shift (a popup or full-page map) | off | `ScrollWheelZoom` |
+| Street under the place on the card (off where the address keeps no street) | on | `ShowStreet` |
+| Map kept on bounds (no panning away) | off | `Bounds`, or `GoogleMapsOptions.Bounds` app-wide |
+
+Every text has a parameter (`UseLocationAndAddressText`, `UseLocationOnlyText`, `MovePinHintText`, `FindingAddressText`,
+`NoAddressText`, `LocateMeText`, `FullscreenText`, `ZoomHintText`, …) for translation, and `Language` sets the map's
+language.
+
+The host's own moves (`Location`, `SetLocationAsync`, the first view) are never reported as the person's choice; only a
+drag, the arrow keys, a search result or "locate me" are. `ResetSelection()` brings the buttons back when the host turns a
+choice down (a place its form does not allow); `Map` gives the `GoogleMap` underneath for anything else.
+
+| Event | When |
+|---|---|
+| `OnPinMoved` | The person moved the pin |
+| `OnAddressResolved` | The address at the pin was looked up (`null` when none) |
+| `OnLocationSelected` | The person chose (`LocationSelection`: `Location`, `Address`, `IncludesAddress`) |
+| `OnMapReady`, `OnMapError`, `OnLocationLockRejected` | As on `GoogleMap` |
+
+### `LocationAddress`
+
+| Property | Example |
+|---|---|
+| `Area` | Achrafieh (neighbourhood or part of the city; empty where there is none) |
+| `City` | Beirut |
+| `District` | Beirut (county, caza) |
+| `SubdivisionName` / `SubdivisionCode` | Beirut Governorate / — |
+| `CountryCode` / `CountryName` | LB / Lebanon |
+| `Street`, `StreetNumber`, `StreetLine` | Sassine Street, 12, "12 Sassine Street" |
+| `PostalCode`, `FormattedAddress` | |
+| `Summary` | "Achrafieh, Beirut" |
+
+Each part comes from the result that names it best (the city's own result spells it "Beirut" where a street result may
+say "Bayrut"); plus codes are never shown. `GoogleMap.ReverseGeocodeAddressAsync` returns the same for any point, and
+`ToReverseGeocodeResult()` turns it into the older `ReverseGeocodeResult` (area in `MunicipalitySubdivision`).
+
 
 ---
 
@@ -554,7 +663,7 @@ For imperative updates after map readiness, use `await _map.SetRoutesAsync(route
 		  OnCenterPinChanged="HandleCenterPinChanged" />
 ```
 
-Use `OnCenterPinChanged` + your reverse geocode call to create location picker UX.
+Use `OnCenterPinChanged` + your reverse geocode call to create location picker UX — or use [`LocationPicker`](#location-picker-locationpicker), which does all of it on Google Maps. On `GoogleMap`, `OnCenterPinMoved` also says whether the person moved the map (`MapCenterChange.ByUser`) or the host did (`SetCenterAsync`, the first view).
 
 ### Regions and legend overlays
 
@@ -805,7 +914,15 @@ Key CSS hooks:
 - `.map-search`, `.map-search-box`, `.map-search-input`, `.map-search-results`, `.map-search-result`
 - `.map-lock-toast`
 
-Floating locate button uses `.btn` within map host.
+`GoogleMap` adds `.map-fullscreen`, `.map-controls`, `.map-control` and `.map-control-group` (locate me and zoom, bottom right; top right on maps narrower than 480px, where the zoom buttons give way to pinching). The `AzureMap` locate button uses `.btn` within the map host.
+
+Theme the Google map and the picker with CSS variables set on any ancestor:
+
+| Variable | Used for | Default |
+|---|---|---|
+| `--cloudcomponents-map-pin-color` | The center pin | `#e81123` |
+| `--cloudcomponents-map-accent` | Primary buttons, the active road / satellite button, focus rings | `#0078d4` |
+| `--cloudcomponents-map-accent-ink` | Text on the accent | `#fff` |
 
 ---
 

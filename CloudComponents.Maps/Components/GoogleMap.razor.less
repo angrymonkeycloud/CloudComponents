@@ -3,6 +3,8 @@
     &-host {
         position: relative;
         overflow: hidden;
+        // Its width decides where the buttons go (a phone-sized map, below)
+        container: cloud-map / inline-size;
         border-radius: 12px;
         box-shadow: 0 4px 18px rgba(0, 0, 0, .08);
         background: #eef2f7;
@@ -129,11 +131,32 @@
         }
 
         .icon {
-            width: 22px;
-            height: 33px;
+            display: block;
+            width: 28px;
+            height: 42px;
             transform-origin: 50% 100%;
             animation: pinDrop .35s cubic-bezier(.2, .9, .25, 1.2) both;
+            filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .3));
         }
+
+        // Hosts set the colour: --cloudcomponents-map-pin-color
+        &-body {
+            fill: var(--cloudcomponents-map-pin-color, #e81123);
+            stroke: #fff;
+            stroke-width: 1.5;
+        }
+    }
+
+    // Fullscreen: the map covers the window, over everything else, until Esc or the button
+    &-host._fullscreen {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        width: 100vw !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        border-radius: 0;
+        box-shadow: none;
     }
 }
 
@@ -175,23 +198,31 @@
     }
 }
 
+// Small until it is focused or holds a search, then wide enough for the results
 .map-search {
     position: absolute;
-    top: 12px;
-    left: 12px;
-    z-index: 6;
-    width: min(320px, calc(100% - 24px));
+    top: 10px;
+    left: 10px;
+    z-index: 7;
+    // Leaves the top-right corner to the fullscreen button
+    width: min(190px, calc(100% - 60px));
     font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    transition: width .15s ease;
+
+    &:focus-within,
+    &._filled {
+        width: min(340px, calc(100% - 60px));
+    }
 
     &-box {
         position: relative;
         display: flex;
         align-items: center;
-        gap: 8px;
-        padding: 0 12px;
-        height: 42px;
+        gap: 6px;
+        padding: 0 10px;
+        height: 34px;
         background: rgba(255, 255, 255, .96);
-        border-radius: 21px;
+        border-radius: 17px;
         box-shadow: 0 2px 10px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04);
         backdrop-filter: blur(6px);
         transition: box-shadow .12s ease;
@@ -204,12 +235,19 @@
             background-color: transparent !important;
             border: none !important;
             box-shadow: none !important;
+
+            // A search field draws its own clear button; the map has one
+            &::-webkit-search-cancel-button,
+            &::-webkit-search-decoration {
+                -webkit-appearance: none;
+                appearance: none;
+            }
         }
     }
 
     &-icon {
-        width: 18px;
-        height: 18px;
+        width: 15px;
+        height: 15px;
         color: #666;
         flex-shrink: 0;
     }
@@ -220,8 +258,9 @@
         border: 0;
         outline: none;
         background: transparent;
-        font-size: 14px;
+        font-size: 13px;
         color: #222;
+        text-overflow: ellipsis;
 
         &::placeholder {
             color: #888;
@@ -301,51 +340,6 @@
     }
 }
 
-.map-style-switch {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    z-index: 6;
-    display: inline-flex;
-    gap: 2px;
-    padding: 3px;
-    background: rgba(255, 255, 255, .96);
-    border-radius: 12px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04);
-    backdrop-filter: blur(6px);
-
-    // Under the search box, which takes the same corner.
-    &._below-search {
-        top: 64px;
-    }
-
-    button {
-        min-height: 30px;
-        padding: 4px 12px;
-        border: 0;
-        border-radius: 9px;
-        background: transparent;
-        color: #444;
-        font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
-        cursor: pointer;
-        transition: background .12s ease, color .12s ease;
-
-        &:hover {
-            background: #eef6fd;
-        }
-
-        &:focus-visible {
-            outline: 2px solid #0078d4;
-            outline-offset: 2px;
-        }
-
-        &._active {
-            background: #0078d4;
-            color: #fff;
-        }
-    }
-}
-
 .map-lock-toast {
     position: absolute;
     top: 12px;
@@ -419,57 +413,111 @@
 }
 
 
-.btn {
-    position: absolute;
-    right: 14px;
-    bottom: 14px;
-    width: 44px;
-    height: 44px;
-    border: 0;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, .96);
-    color: #0078d4;
-    cursor: pointer;
-    z-index: 5;
+// The map's own buttons, 32px: fullscreen top right; road / satellite, "locate me" and zoom bottom right. Colour changes on
+// hover, nothing moves.
+.map-control-button() {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    backdrop-filter: blur(6px);
-    box-shadow: 0 2px 10px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04);
-    transition: transform .12s ease, background .12s ease, box-shadow .12s ease;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: rgba(255, 255, 255, .97);
+    color: #1f2937;
+    cursor: pointer;
+    transition: background-color .12s ease, color .12s ease;
 
     &:hover {
-        background: #fff;
-        transform: translateY(-1px);
-    }
-
-    &:active {
-        transform: translateY(0);
+        background: #f1f5f9;
+        color: #0b57d0;
     }
 
     &:focus-visible {
-        outline: 2px solid #0078d4;
+        outline: 2px solid #0b57d0;
         outline-offset: 2px;
     }
 
     &:disabled {
-        opacity: .65;
+        opacity: .6;
         cursor: default;
     }
 
-    .icon {
-        width: 20px;
-        height: 20px;
-        fill: currentColor;
+    svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
         stroke: currentColor;
-        stroke-width: 1.6;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+}
+
+.map-fullscreen {
+    .map-control-button();
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 6;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04);
+}
+
+.map-controls {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+// A phone-sized map keeps its bottom for what the host shows there (the location picker's card): "locate me" goes to the
+// top right, under the full-screen button, and the zoom buttons give way to pinching (and Ctrl or Shift with the wheel)
+@container cloud-map (max-width: 480px) {
+    .map-controls {
+        top: 10px;
+        bottom: auto;
+
+        &._below-fullscreen {
+            top: 48px;
+        }
     }
 
-    &._loadingloading .icon {
+    .map-controls .map-control-group {
+        display: none;
+    }
+}
+
+.map-control {
+    .map-control-button();
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04);
+
+    &._loading svg {
         animation: pin 1s linear infinite;
     }
 }
 
+// Zoom in and out joined in one column
+.map-control-group {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .04);
+
+    .map-control {
+        border-radius: 0;
+        box-shadow: none;
+
+        + .map-control {
+            border-top: 1px solid rgba(0, 0, 0, .08);
+        }
+    }
+}
 
 @keyframes pin {
     to {

@@ -2,19 +2,27 @@
 @using AngryMonkey.CloudComponents.Maps.Options
 @using  AngryMonkey.CloudComponents
 
-<div class="map-host" style="height:@Height; width:@Width;">
+<div class="map-host @(IsFullscreen ? "_fullscreen" : null)" style="height:@Height; width:@Width;">
     <div id="@MapId" class="map-canvas"></div>
 
     @if (ShowSearchBox)
     {
-        <div class="map-search">
+        @* Small until it is focused or holds a search *@
+        <div class="map-search @(string.IsNullOrEmpty(_searchQuery) ? null : "_filled")">
             <div class="map-search-box @(_isSearching ? "_busy" : null)">
                 <svg class="map-search-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8" />
                     <path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
                 </svg>
-                <input type="text"
+                @* The map's own suggestions only: marked as a search combobox (not an address field) so the browser's and
+                   password managers' autofill lists stay away, even inside an address form *@
+                <input type="search"
                        class="map-search-input"
+                       role="combobox"
+                       aria-autocomplete="list"
+                       aria-haspopup="listbox"
+                       aria-expanded="@((_searchDropdownOpen && _searchResults.Count > 0) ? "true" : "false")"
+                       enterkeyhint="search"
                        placeholder="@SearchPlaceholder"
                        @bind="SearchQuery"
                        @bind:event="oninput"
@@ -26,6 +34,10 @@
                        autocorrect="off"
                        autocapitalize="off"
                        spellcheck="false"
+                       data-form-type="other"
+                       data-lpignore="true"
+                       data-1p-ignore="true"
+                       data-bwignore="true"
                        name="@($"{MapId}-search")"
                        readonly="@_searchInputReadOnly" />
                 @if (_isSearching)
@@ -66,22 +78,34 @@
         </div>
     }
 
-    @if (ShowStyleToggle)
-    {
-        <div class="map-style-switch @(ShowSearchBox ? "_below-search" : null)" role="group" aria-label="Map style">
-            <button type="button" class="@(IsSatellite ? null : "_active")" aria-pressed="@(IsSatellite ? "false" : "true")" @onclick="() => SwitchStyleAsync(MapStyle.Road)">Road</button>
-            <button type="button" class="@(IsSatellite ? "_active" : null)" aria-pressed="@(IsSatellite ? "true" : "false")" @onclick="() => SwitchStyleAsync(MapStyle.SatelliteRoadLabels)">Satellite</button>
-        </div>
-    }
-
     @if (AddMarkerTrigger == MarkerAddTrigger.CenterPin)
     {
+        @* The pin's tip marks the centre of the map; its colour follows --cloudcomponents-map-pin-color *@
         <div class="map-pin @(_isLocating ? "_loading" : null)" aria-hidden="true">
             <svg viewBox="0 0 24 36" class="icon">
-                <path d="M12 0C5.4 0 0 5.4 0 12c0 8.5 12 24 12 24s12-15.5 12-24C24 5.4 18.6 0 12 0z" fill="#e81123" />
+                <path class="map-pin-body" d="M12 0C5.4 0 0 5.4 0 12c0 8.5 12 24 12 24s12-15.5 12-24C24 5.4 18.6 0 12 0z" />
                 <circle cx="12" cy="12" r="4.5" fill="#fff" />
             </svg>
         </div>
+    }
+
+    @if (ShowFullscreenButton)
+    {
+        <button type="button"
+                class="map-fullscreen"
+                title="@(IsFullscreen ? ExitFullscreenText : FullscreenText)"
+                aria-label="@(IsFullscreen ? ExitFullscreenText : FullscreenText)"
+                aria-pressed="@(IsFullscreen ? "true" : "false")"
+                @onclick="ToggleFullscreenAsync">
+            @if (IsFullscreen)
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /></svg>
+            }
+            else
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+            }
+        </button>
     }
 
     @if (ShowLegend && _regionLegendEntries.Count > 0)
@@ -97,21 +121,63 @@
         </div>
     }
 
-    @if (ShowCurrentLocationButton && Locator is not null)
+    @if (ShowStyleToggle || ShowZoomButtons || (ShowCurrentLocationButton && Locator is not null))
     {
-        <button type="button"
-                class="btn @(_isLocating ? "_loading" : null)"
-                title="Show my location"
-                aria-label="Show my location"
-                disabled="@_isLocating"
-                @onclick="LocateMeAsync">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke-linecap="round" />
-                <circle cx="12" cy="12" r="8" fill="none" />
-            </svg>
-        </button>
+        @* Bottom right, one column: road / satellite, "locate me", then zoom *@
+        <div class="map-controls @(ShowFullscreenButton ? "_below-fullscreen" : null)">
+            @if (ShowStyleToggle)
+            {
+                string styleLabel = IsSatellite ? RoadText : SatelliteText;
+                <button type="button"
+                        class="map-control map-style-toggle @(IsSatellite ? "_satellite" : null)"
+                        title="@styleLabel"
+                        aria-label="@styleLabel"
+                        aria-pressed="@(IsSatellite ? "true" : "false")"
+                        @onclick="ToggleStyleAsync">
+                    @if (IsSatellite)
+                    {
+                        @* To the road map: a folded map *@
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4z" /><path d="M9 4v13.5M15 6.5V20" /></svg>
+                    }
+                    else
+                    {
+                        @* To satellite: the globe *@
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></svg>
+                    }
+                </button>
+            }
+
+            @if (ShowCurrentLocationButton && Locator is not null)
+            {
+                <button type="button"
+                        class="map-control @(_isLocating ? "_loading" : null)"
+                        title="@LocateMeText"
+                        aria-label="@LocateMeText"
+                        disabled="@_isLocating"
+                        @onclick="LocateMeAsync">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3" />
+                        <circle cx="12" cy="12" r="7.5" />
+                        <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22" />
+                    </svg>
+                </button>
+            }
+
+            @if (ShowZoomButtons)
+            {
+                <div class="map-control-group" role="group" aria-label="@ZoomInText / @ZoomOutText">
+                    <button type="button" class="map-control" title="@ZoomInText" aria-label="@ZoomInText" @onclick="ZoomInAsync">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                    </button>
+                    <button type="button" class="map-control" title="@ZoomOutText" aria-label="@ZoomOutText" @onclick="ZoomOutAsync">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+                    </button>
+                </div>
+            }
+        </div>
     }
+
+    @ChildContent
 
     @if (_showLockRestrictionToast)
     {

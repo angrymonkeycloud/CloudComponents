@@ -19,6 +19,11 @@
       "input": "Components/GoogleMap.razor.less",
       "output": "Components/GoogleMap.razor.css",
       "minify": false
+    },
+    {
+      "input": "Components/LocationPicker.razor.less",
+      "output": "Components/LocationPicker.razor.css",
+      "minify": false
     }
   ]
 }

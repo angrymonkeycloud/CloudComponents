@@ -67,13 +67,27 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     [Parameter] public InitialMapView? InitialView { get; set; }
 
     /// <summary>
+    /// Keeps the map on these bounds (e.g. one country): it cannot be panned away from them, nor zoomed out further than
+    /// showing them whole. Falls back to <see cref="GoogleMapsOptions.Bounds"/>; none keeps the whole world.
+    /// </summary>
+    [Parameter] public MapBounds? Bounds { get; set; }
+
+    private MapBounds? EffectiveBounds => Bounds ?? GlobalOptions?.Value.Bounds;
+
+    /// <summary>
     /// The base map to start with; <see cref="ShowStyleToggle"/> lets the user switch between road and satellite. Changing this
     /// value later restyles the map, but re-rendering the host with the same value does not undo a style the user picked.
     /// </summary>
     [Parameter] public MapStyle Style { get; set; } = MapStyle.Satellite;
 
-    /// <summary>Shows the Road / Satellite switch on the map. On by default; turn it off where the host draws its own.</summary>
+    /// <summary>Shows the road / satellite button with the map's other buttons (right). On by default; turn it off where the host draws its own.</summary>
     [Parameter] public bool ShowStyleToggle { get; set; } = true;
+
+    /// <summary>The road / satellite button's label when it switches to the road map.</summary>
+    [Parameter] public string RoadText { get; set; } = "Road map";
+
+    /// <summary>The road / satellite button's label when it switches to satellite.</summary>
+    [Parameter] public string SatelliteText { get; set; } = "Satellite";
     [Parameter] public string Language { get; set; } = "en-US";
     [Parameter] public string View { get; set; } = "Auto";
 
@@ -85,7 +99,11 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     [Parameter] public bool ShowTrafficFlow { get; set; }
     [Parameter] public bool ShowTrafficIncidents { get; set; }
 
-    [Parameter] public MapControlOption ZoomControl { get; set; } = new(true, MapControlPosition.TopRight);
+    /// <summary>
+    /// Google's own zoom control. Off by default: the map draws its own zoom buttons (<see cref="ShowZoomButtons"/>), which
+    /// zoom around the centre like every other zoom on this map.
+    /// </summary>
+    [Parameter] public MapControlOption ZoomControl { get; set; } = new(false, MapControlPosition.TopRight);
     [Parameter] public MapControlOption CompassControl { get; set; } = new(false, MapControlPosition.TopRight);
     [Parameter] public MapControlOption PitchControl { get; set; } = new(false, MapControlPosition.TopRight);
     [Parameter] public MapControlOption StyleControl { get; set; } = new(false, MapControlPosition.TopLeft);
@@ -97,10 +115,54 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     [Parameter] public bool DragRotateInteraction { get; set; } = true;
 
     /// <summary>
-    /// Enables zoom via mouse wheel / trackpad scroll. Defaults to <c>false</c> so an embedded
-    /// map doesn't hijack page scrolling; set to <c>true</c> for a full-page/dedicated map view.
+    /// Zooms with a plain mouse wheel or trackpad scroll. Defaults to <c>false</c> so a map in a page never hijacks page
+    /// scrolling: the wheel then zooms only with Ctrl, Shift or ⌘ held (a hint says so), or in fullscreen. Set to
+    /// <c>true</c> for a full-page map.
     /// </summary>
     [Parameter] public bool ScrollZoomInteraction { get; set; } = false;
+
+    /// <summary>
+    /// Every zoom (wheel, double click, pinch, the zoom buttons) turns around the centre of the map, so the place in the
+    /// middle (a center pin, a chosen point) stays where it is. On by default; set to <c>false</c> to zoom toward the
+    /// cursor instead.
+    /// </summary>
+    [Parameter] public bool KeepCenterOnZoom { get; set; } = true;
+
+    /// <summary>Shown over the map when someone scrolls over it without Ctrl or Shift. Empty to show nothing.</summary>
+    [Parameter] public string ZoomHintText { get; set; } = "Hold Ctrl or Shift and scroll to zoom";
+
+    /// <summary>Shows the map's own zoom in / zoom out buttons (bottom right). On by default.</summary>
+    [Parameter] public bool ShowZoomButtons { get; set; } = true;
+
+    /// <summary>Shows the fullscreen button (top right). On by default; in fullscreen the wheel zooms freely and Esc exits.</summary>
+    [Parameter] public bool ShowFullscreenButton { get; set; } = true;
+
+    [Parameter] public string ZoomInText { get; set; } = "Zoom in";
+    [Parameter] public string ZoomOutText { get; set; } = "Zoom out";
+    [Parameter] public string FullscreenText { get; set; } = "Full screen";
+    [Parameter] public string ExitFullscreenText { get; set; } = "Exit full screen";
+
+    /// <summary>
+    /// One finger moves the map on touch screens. When <c>null</c> (default) it does for a center pin (where moving the
+    /// map is the point) and in fullscreen; otherwise two fingers are needed so the page still scrolls under one finger.
+    /// </summary>
+    [Parameter] public bool? OneFingerPan { get; set; }
+
+    /// <summary>Raised when the map enters or leaves fullscreen.</summary>
+    [Parameter] public EventCallback<bool> OnFullscreenChanged { get; set; }
+
+    /// <summary>
+    /// Center-pin mode: raised each time the map settles, with whether the person moved it (dragging, zooming, a search
+    /// result, their location) or the host's code did (<see cref="SetCenterAsync"/>, the first view).
+    /// </summary>
+    [Parameter] public EventCallback<MapCenterChange> OnCenterPinMoved { get; set; }
+
+    [Parameter] public string LocateMeText { get; set; } = "Show my location";
+
+    /// <summary>Content laid over the map, inside its frame (so it stays visible in fullscreen), e.g. a location card.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    public bool IsFullscreen { get; private set; }
     [Parameter] public bool DblClickZoomInteraction { get; set; } = true;
     [Parameter] public bool BoxZoomInteraction { get; set; } = true;
     [Parameter] public bool KeyboardInteraction { get; set; } = true;
@@ -367,6 +429,9 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         bearing = Bearing,
         minZoom = MinZoom,
         maxZoom = MaxZoom,
+        restriction = EffectiveBounds is MapBounds bounds
+            ? new { south = bounds.South, west = bounds.West, north = bounds.North, east = bounds.East }
+            : null,
         showTrafficFlow = ShowTrafficFlow,
         showTrafficIncidents = ShowTrafficIncidents,
         allowMarkerRemoval = AllowMarkerRemoval,
@@ -376,6 +441,9 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         markerTitleMinZoom = MarkerTitleMinZoom,
         addMarkerTrigger = TriggerToString(AddMarkerTrigger),
         interactive = Interactive,
+        keepCenterOnZoom = KeepCenterOnZoom,
+        zoomHintText = ZoomHintText,
+        oneFingerPan = OneFingerPan ?? AddMarkerTrigger == MarkerAddTrigger.CenterPin,
         interactions = new
         {
             dragPan = DragPanInteraction,
@@ -624,11 +692,46 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         return await c.InvokeAsync<double[][][]?>("resolveBoundary", query, entityTypes, countrySet);
     }
 
+    /// <summary>Moves the map. In center-pin mode this counts as the host's move (<see cref="MapCenterChange.ByUser"/> is false).</summary>
     public async Task SetCenterAsync(double latitude, double longitude, int? zoom = null)
     {
         var c = EnsureController();
-        await c.InvokeVoidAsync("setCenter", latitude, longitude, zoom);
+        await c.InvokeVoidAsync("setCenter", latitude, longitude, zoom, false);
     }
+
+    /// <summary>
+    /// The address at a point, part by part, including the neighbourhood (<see cref="LocationAddress.Area"/>) and the
+    /// street. Each part comes from the most precise result that has it. <c>null</c> when nothing is found.
+    /// </summary>
+    public async Task<LocationAddress?> ReverseGeocodeAddressAsync(double latitude, double longitude)
+    {
+        var c = EnsureController();
+        return await c.InvokeAsync<LocationAddress?>("reverseAddress", latitude, longitude);
+    }
+
+    public async Task ZoomInAsync() => await EnsureController().InvokeVoidAsync("zoomBy", 1);
+
+    public async Task ZoomOutAsync() => await EnsureController().InvokeVoidAsync("zoomBy", -1);
+
+    /// <summary>Shows the map over the whole window (or back in its place). The page behind stops scrolling meanwhile.</summary>
+    public async Task SetFullscreenAsync(bool fullscreen)
+    {
+        if (IsFullscreen == fullscreen)
+            return;
+
+        IsFullscreen = fullscreen;
+        StateHasChanged();
+
+        if (_controller is not null)
+            await _controller.InvokeVoidAsync("setFullscreen", fullscreen);
+
+        await OnFullscreenChanged.InvokeAsync(fullscreen);
+    }
+
+    private Task ToggleFullscreenAsync() => SetFullscreenAsync(!IsFullscreen);
+
+    [JSInvokable]
+    public Task NotifyFullscreenExitRequestedAsync() => InvokeAsync(() => SetFullscreenAsync(false));
 
     public async Task SetStyleAsync(MapStyle style)
     {
@@ -787,8 +890,12 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         => OnMapError.InvokeAsync(message);
 
     [JSInvokable]
-    public Task NotifyCenterPinChangedAsync(double latitude, double longitude)
-        => OnCenterPinChanged.InvokeAsync(new MapCoordinate(latitude, longitude));
+    public async Task NotifyCenterPinChangedAsync(double latitude, double longitude, bool byUser)
+    {
+        MapCoordinate center = new(latitude, longitude);
+        await OnCenterPinChanged.InvokeAsync(center);
+        await OnCenterPinMoved.InvokeAsync(new MapCenterChange(center, byUser));
+    }
 
     /// <summary>
     /// Invoked by JS when the SDK's style changes for any reason (including the
@@ -818,6 +925,9 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         await _controller.InvokeVoidAsync("setStyle", StyleToString(style));
     }
 
+    // One button: satellite from the road map, the road map from satellite
+    private Task ToggleStyleAsync() => SwitchStyleAsync(IsSatellite ? MapStyle.Road : MapStyle.SatelliteRoadLabels);
+
     private static MapStyle StyleFromString(string s) => s switch
     {
         "road" => MapStyle.Road,
@@ -844,6 +954,7 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         {
             if (_controller is not null)
             {
+                // dispose also gives the page its scrolling back if the map was in fullscreen
                 await _controller.InvokeVoidAsync("dispose");
                 await _controller.DisposeAsync();
             }

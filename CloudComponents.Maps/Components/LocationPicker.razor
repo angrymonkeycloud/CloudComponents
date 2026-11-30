@@ -1,0 +1,107 @@
+@namespace AngryMonkey.CloudComponents.Maps.Components
+@using AngryMonkey.CloudComponents.Maps.Models
+@using AngryMonkey.CloudComponents.Maps.Options
+@implements IDisposable
+
+@* Choosing a place: the pin stays in the middle and the map moves under it (drag, search, "locate me"). Each time the
+   map settles, the address there is looked up — neighbourhood, city, region — and shown on the map with
+   "Use this location and address" and "Location only". *@
+<div class="locationpicker" style="height:@Height">
+    <GoogleMap @ref="_map"
+               ApiKey="@ApiKey"
+               GoogleMapId="@GoogleMapId"
+               Height="100%"
+               Width="100%"
+               InitialView="@StartView"
+               Style="@Style"
+               ShowStyleToggle="@ShowStyleToggle"
+               RoadText="@RoadText"
+               SatelliteText="@SatelliteText"
+               Language="@Language"
+               AddMarkerTrigger="MarkerAddTrigger.CenterPin"
+               ShowSearchBox="@ShowSearch"
+               UsePlacesSearch="true"
+               SearchCountryCodes="@SearchCountryCodes"
+               SearchPlaceholder="@SearchPlaceholder"
+               SearchResultZoom="17"
+               ShowCurrentLocationButton="@ShowCurrentLocationButton"
+               LocateMeText="@LocateMeText"
+               ShowFullscreenButton="@ShowFullscreenButton"
+               FullscreenText="@FullscreenText"
+               ExitFullscreenText="@ExitFullscreenText"
+               ShowZoomButtons="@ShowZoomButtons"
+               ZoomInText="@ZoomInText"
+               ZoomOutText="@ZoomOutText"
+               ZoomHintText="@ZoomHintText"
+               ScrollZoomInteraction="@ScrollWheelZoom"
+               Bounds="@Bounds"
+               LocationLock="@LocationLock"
+               OnLocationLockRejected="OnLocationLockRejected"
+               OnMapError="OnMapError"
+               OnMapReady="OnMapReadyAsync"
+               OnCenterPinMoved="OnPinMovedAsync">
+
+        @if (!ShowAddressCard)
+        {
+            // nothing over the map
+        }
+        else if (!_placed)
+        {
+            @if (!string.IsNullOrWhiteSpace(MovePinHintText))
+            {
+                <p class="locationpicker-hint">@MovePinHintText</p>
+            }
+        }
+        else
+        {
+            <div class="locationpicker-card" role="status" aria-live="polite">
+                <div class="locationpicker-card-place">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
+                    <span>
+                        <strong>@PlaceText</strong>
+                        @if (!ShowStreet)
+                        {
+                            @* The place alone: "Dar Al Fatwah, Beirut" *@
+                        }
+                        else if (!_resolving && _address?.StreetLine is string street)
+                        {
+                            @* The street under the place: "Beirut", then "Tallet El Khayyat" *@
+                            <small class="locationpicker-card-street">@street</small>
+                        }
+                        else if (!_resolving && DetailText is string detail)
+                        {
+                            <small>@detail</small>
+                        }
+                    </span>
+                </div>
+
+                @if (IsOutsideAllowedArea)
+                {
+                    @* The map moves anywhere, but a place outside the allowed countries cannot be used *@
+                    <p class="locationpicker-card-outside" role="alert">@OutsideAllowedText</p>
+                }
+
+                @if (ShowAddressActions && !_hostPlaced)
+                {
+                    @if (_selection is not null)
+                    {
+                        <p class="locationpicker-card-done">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+                            <span>@(_selection.IncludesAddress ? LocationAndAddressSetText : LocationSetText)</span>
+                        </p>
+                    }
+                    else
+                    {
+                        <div class="locationpicker-card-actions">
+                            <button type="button" class="locationpicker-use" disabled="@(_resolving || _choosing || _address is null || IsOutsideAllowedArea)" @onclick="() => SelectAsync(true)">@UseLocationAndAddressText</button>
+                            @if (ShowLocationOnlyAction)
+                            {
+                                <button type="button" class="locationpicker-only" disabled="@(_resolving || _choosing || IsOutsideAllowedArea)" @onclick="() => SelectAsync(false)">@UseLocationOnlyText</button>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        }
+    </GoogleMap>
+</div>
