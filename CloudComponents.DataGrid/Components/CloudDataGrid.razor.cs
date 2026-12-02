@@ -12,7 +12,7 @@ namespace AngryMonkey.CloudComponents.DataGrid.Components;
 /// and <see cref="CloudDataGridFooter"/> internally.
 ///
 /// Owns all data-fetching state (loading, searching, pagination, sort, error/empty
-/// messages) via the required <see cref="DataProvider"/> callback.
+/// messages) via the <see cref="DataProvider"/> callback, or from <see cref="Rows"/> the page already has.
 /// </summary>
 public partial class CloudDataGrid : IAsyncDisposable
 {
@@ -31,7 +31,26 @@ public partial class CloudDataGrid : IAsyncDisposable
     /// or search change. Return <see cref="CloudDataGridDataResult.ErrorMessage"/> to surface
     /// a soft error instead of rows.
     /// </summary>
-    [Parameter] public required Func<CloudDataGridDataRequest, Task<CloudDataGridDataResult?>> DataProvider { get; set; }
+    [Parameter] public Func<CloudDataGridDataRequest, Task<CloudDataGridDataResult?>>? DataProvider { get; set; }
+
+    /// <summary>
+    /// The rows, when the page already has them (instead of <see cref="DataProvider"/>): the grid sorts, searches and
+    /// pages them itself, and shows them again whenever a new list is given. Build them with
+    /// <see cref="CloudDataGridRow.For{TItem}"/> over columns made with <see cref="CloudDataGridColumn.For{TItem}"/>.
+    /// </summary>
+    [Parameter] public IReadOnlyList<CloudDataGridRow>? Rows { get; set; }
+
+    /// <summary>
+    /// Called when a row is clicked anywhere outside its own controls - to open what it is about. A control in a cell
+    /// that should not open the row stops the click itself (<c>@onclick:stopPropagation</c>).
+    /// </summary>
+    [Parameter] public EventCallback<CloudDataGridRow> OnRowClick { get; set; }
+
+    /// <summary>Shows the footer - the range shown and the pager - under the rows. Off for a list whose page already says how many there are.</summary>
+    [Parameter] public bool ShowFooter { get; set; } = true;
+
+    /// <summary>Shows the column head (labels, sorting, resizing). Off for a short list whose rows say what they are.</summary>
+    [Parameter] public bool ShowHead { get; set; } = true;
 
     /// <summary>Renders a checkbox column for row selection when true.</summary>
     [Parameter] public bool AllowSelection { get; set; }
@@ -147,7 +166,10 @@ public partial class CloudDataGrid : IAsyncDisposable
     private string? _search;
     private CloudDataGridSort? _sort;
 
-    private int PageSize => RowsPerPage ?? 30;
+    private int PageSize => PagingMode == CloudDataGridPagingMode.None ? int.MaxValue : RowsPerPage ?? 30;
+
+    // The rows last shown in local mode, so a new list (not the same one again) is shown again.
+    private IReadOnlyList<CloudDataGridRow>? _shownRows;
 
     private string? DataMessage
     {
@@ -167,10 +189,61 @@ public partial class CloudDataGrid : IAsyncDisposable
 
     protected override async Task OnInitializedAsync()
     {
+        if (DataProvider is null && Rows is null)
+            throw new InvalidOperationException("CloudDataGrid needs either a DataProvider or Rows.");
+
         InitExportContent();
         await RestorePreferencesAsync();
+        _shownRows = Rows;
         await ExecuteAsync(page: 1, isAppend: false);
     }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Local rows: a new list replaces what is shown, keeping the search and sort the person chose.
+        if (_data is not null && Rows is not null && !ReferenceEquals(Rows, _shownRows))
+        {
+            _shownRows = Rows;
+            _data = LocalPage(new CloudDataGridDataRequest { Page = 1, PageSize = PageSize, Search = _search, Sort = _sort });
+        }
+    }
+
+    /// <summary>The page of <see cref="Rows"/> a request asks for: searched in every cell, sorted by the column's values.</summary>
+    private CloudDataGridDataResult LocalPage(CloudDataGridDataRequest request)
+    {
+        IEnumerable<CloudDataGridRow> rows = Rows ?? [];
+
+        if (!string.IsNullOrWhiteSpace(request.Search))
+            rows = rows.Where(row => row.Cells.Any(cell => (cell is CloudDataGridCell rich ? rich.Value : cell)?.ToString()?.Contains(request.Search, StringComparison.OrdinalIgnoreCase) == true));
+
+        if (request.Sort is { } sort)
+        {
+            Func<CloudDataGridRow, object?> key = row => row.Cells.ElementAtOrDefault(sort.ColumnIndex) is CloudDataGridCell rich ? rich.Value : row.Cells.ElementAtOrDefault(sort.ColumnIndex);
+            rows = sort.Direction == CloudDataGridSortDirection.Descending
+                ? rows.OrderByDescending(key, CloudDataGridBody.CellComparer.Instance)
+                : rows.OrderBy(key, CloudDataGridBody.CellComparer.Instance);
+        }
+
+        List<CloudDataGridRow> matching = [.. rows];
+
+        // Rows the page already has are all given at once when the grid draws only those in view (InfiniteScroll) or
+        // shows every one (None): selecting all then means all of them, not the ones scrolled past.
+        int pageSize = request.PageSize <= 0 || PagingMode is CloudDataGridPagingMode.InfiniteScroll or CloudDataGridPagingMode.None
+            ? Math.Max(matching.Count, 1)
+            : request.PageSize;
+        int skip = pageSize >= matching.Count ? 0 : (Math.Max(request.Page, 1) - 1) * pageSize;
+
+        return new CloudDataGridDataResult
+        {
+            Page = request.Page,
+            PageSize = request.PageSize,
+            Total = matching.Count,
+            Rows = [.. matching.Skip(skip).Take(pageSize)]
+        };
+    }
+
+    private Task<CloudDataGridDataResult?> FetchAsync(CloudDataGridDataRequest request) =>
+        Rows is not null ? Task.FromResult<CloudDataGridDataResult?>(LocalPage(request)) : DataProvider!(request);
 
     /// <summary>Reloads from page 1, clearing any active search and sort.</summary>
     public Task ReloadAsync()
@@ -201,7 +274,7 @@ public partial class CloudDataGrid : IAsyncDisposable
 
         try
         {
-            result = await DataProvider(request);
+            result = await FetchAsync(request);
         }
         catch (Exception ex)
         {
@@ -295,7 +368,7 @@ public partial class CloudDataGrid : IAsyncDisposable
 
         try
         {
-            allData = await DataProvider(new CloudDataGridDataRequest
+            allData = await FetchAsync(new CloudDataGridDataRequest
             {
                 Page = 1,
                 PageSize = _data?.Total > 0 ? _data.Total : int.MaxValue,

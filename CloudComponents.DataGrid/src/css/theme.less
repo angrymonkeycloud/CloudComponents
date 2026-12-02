@@ -37,6 +37,17 @@
 @grid-header-hover-background: var(--cloudcomponents-grid-header-hover-background, var(--amc-color-primary-soft, #f8f8f8));
 @grid-selected: var(--cloudcomponents-grid-selected, var(--amc-color-selected, #eeeeee));
 
+// The frame, the column head and the rows: a quiet, professional table by default (a hairline frame with rounded corners
+// and a soft shadow, a small muted head, compact rows that tint on hover). Every value is a variable a host can set.
+@grid-radius: var(--cloudcomponents-grid-radius, 8px);
+@grid-frame-shadow: var(--cloudcomponents-grid-frame-shadow, 0 1px 2px rgba(24, 24, 27, 0.05));
+@grid-head-height: var(--cloudcomponents-grid-head-height, 32px);
+@grid-head-color: var(--cloudcomponents-grid-head-color, var(--amc-color-muted, #52525b));
+@grid-head-font-size: var(--cloudcomponents-grid-head-font-size, 12px);
+@grid-head-font-weight: var(--cloudcomponents-grid-head-font-weight, 500);
+@grid-row-border-color: var(--cloudcomponents-grid-row-border-color, @grid-border-color);
+@grid-cell-padding: var(--cloudcomponents-grid-cell-padding, 0 12px);
+
 .grid-control(@element) {
     .amc-control(cloudcomponents; @element);
 }

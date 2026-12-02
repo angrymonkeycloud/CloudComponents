@@ -1,4 +1,3 @@
-/* Generated from LESS. Do not edit. */
 .cloudgrid-table {
   flex: 1;
   min-height: 0;
@@ -7,6 +6,9 @@
   overflow: auto;
   container-type: inline-size;
   background-color: var(--cloudcomponents-grid-body-background, var(--amc-color-surface, #ffffff));
+  border: 1px solid var(--cloudcomponents-grid-border-color, var(--amc-color-border, #c0c0c0));
+  border-radius: var(--cloudcomponents-grid-radius, 8px);
+  box-shadow: var(--cloudcomponents-grid-frame-shadow, 0 1px 2px rgba(24, 24, 27, 0.05));
   scrollbar-color: #505050 #fff;
 }
 .cloudgrid-head {
@@ -16,11 +18,12 @@
   flex: none;
   display: flex;
   box-sizing: border-box;
-  height: var(--cloudcomponents-grid-row-height);
+  height: var(--cloudcomponents-grid-head-height, 32px);
   min-width: max-content;
   background-color: var(--cloudcomponents-grid-head-background, var(--amc-color-surface-subtle, #f1f1f1));
-  border-top: 1px solid var(--cloudcomponents-grid-border-color, var(--amc-color-border, #c0c0c0));
   border-bottom: 1px solid var(--cloudcomponents-grid-border-color, var(--amc-color-border, #c0c0c0));
+  color: var(--cloudcomponents-grid-head-color, var(--amc-color-muted, #52525b));
+  font-size: var(--cloudcomponents-grid-head-font-size, 12px);
 }
 .cloudgrid-headcell {
   position: relative;
@@ -31,10 +34,17 @@
   box-sizing: border-box;
   min-width: 40px;
   height: 100%;
-  padding: 0 12px 0 6px;
-  font-weight: 600;
+  padding: var(--cloudcomponents-grid-cell-padding, 0 12px);
+  font-weight: var(--cloudcomponents-grid-head-font-weight, 500);
   white-space: nowrap;
   overflow: hidden;
+}
+.cloudgrid-headcell._align-end {
+  justify-content: flex-end;
+  text-align: end;
+}
+.cloudgrid-headcell._align-center {
+  justify-content: center;
 }
 .cloudgrid-headcell span {
   overflow: hidden;
@@ -79,12 +89,14 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 40px;
+  width: 36px;
 }
 .cloudgrid-check input {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
   -webkit-appearance: checkbox;
+  accent-color: var(--cloudcomponents-grid-accent-color, var(--amc-color-primary, #525252));
   cursor: pointer;
 }
 .cloudgrid-draghandle {
@@ -225,7 +237,13 @@ button.cloudgrid-categorycontent:hover {
   height: var(--cloudcomponents-grid-row-height);
   min-width: 100%;
   background: var(--cloudcomponents-grid-body-background, var(--amc-color-surface, #ffffff));
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  border-bottom: 1px solid var(--cloudcomponents-grid-row-border-color, var(--cloudcomponents-grid-border-color, var(--amc-color-border, #c0c0c0)));
+}
+.cloudgrid-row:last-child {
+  border-bottom-color: transparent;
+}
+.cloudgrid-row._clickable {
+  cursor: pointer;
 }
 .cloudgrid-row._with-note {
   height: var(--cloudcomponents-grid-item-height);
@@ -302,13 +320,25 @@ button.cloudgrid-categorycontent:hover {
   box-sizing: border-box;
   min-width: 40px;
   height: 100%;
-  padding: 0 12px 0 6px;
+  padding: var(--cloudcomponents-grid-cell-padding, 0 12px);
   white-space: nowrap;
   overflow: hidden;
 }
 .cloudgrid-cell span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.cloudgrid-cell._align-end {
+  justify-content: flex-end;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.cloudgrid-cell._align-center {
+  justify-content: center;
+}
+.cloudgrid-cell._wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .cloudgrid-cell img {
   align-self: flex-start;

@@ -123,10 +123,10 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
 
     /// <summary>
     /// Every zoom (wheel, double click, pinch, the zoom buttons) turns around the centre of the map, so the place in the
-    /// middle (a center pin, a chosen point) stays where it is. On by default; set to <c>false</c> to zoom toward the
-    /// cursor instead.
+    /// middle (a center pin, a chosen point) stays where it is. When <c>null</c> (default) it does for a center pin only;
+    /// other maps zoom toward the cursor (wheel, double click) or the fingers (pinch).
     /// </summary>
-    [Parameter] public bool KeepCenterOnZoom { get; set; } = true;
+    [Parameter] public bool? KeepCenterOnZoom { get; set; }
 
     /// <summary>Shown over the map when someone scrolls over it without Ctrl or Shift. Empty to show nothing.</summary>
     [Parameter] public string ZoomHintText { get; set; } = "Hold Ctrl or Shift and scroll to zoom";
@@ -441,7 +441,7 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         markerTitleMinZoom = MarkerTitleMinZoom,
         addMarkerTrigger = TriggerToString(AddMarkerTrigger),
         interactive = Interactive,
-        keepCenterOnZoom = KeepCenterOnZoom,
+        keepCenterOnZoom = KeepCenterOnZoom ?? AddMarkerTrigger == MarkerAddTrigger.CenterPin,
         zoomHintText = ZoomHintText,
         oneFingerPan = OneFingerPan ?? AddMarkerTrigger == MarkerAddTrigger.CenterPin,
         interactions = new

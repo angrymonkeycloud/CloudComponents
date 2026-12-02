@@ -127,6 +127,25 @@ public partial class CloudDataGridBody
     /// </summary>
     [Parameter] public EventCallback<CloudDataGridSort> OnSortChanged { get; set; }
 
+    /// <summary>Called when a row is clicked outside its own controls (see <c>CloudDataGrid.OnRowClick</c>).</summary>
+    [Parameter] public EventCallback<CloudDataGridRow> OnRowClick { get; set; }
+
+    /// <summary>Shows the column head (see <c>CloudDataGrid.ShowHead</c>).</summary>
+    [Parameter] public bool ShowHead { get; set; } = true;
+
+    private Task RowClickAsync(CloudDataGridRow row) => OnRowClick.HasDelegate && !_dragRowId.HasValue ? OnRowClick.InvokeAsync(row) : Task.CompletedTask;
+
+    private static string? AlignClass(CloudDataGridColumn column) => column.Align switch
+    {
+        CloudDataGridAlign.End => "_align-end",
+        CloudDataGridAlign.Center => "_align-center",
+        _ => null
+    };
+
+    // A growing column takes its share of the row's spare width; the others keep theirs.
+    private static string? GrowStyle(CloudDataGridColumn column) =>
+        column.Grow > 0 ? $"flex-grow: {column.Grow.ToString(CultureInfo.InvariantCulture)}" : null;
+
     /// <summary>
     /// Raised when column-resize starts or ends, so the parent can apply the
     /// <c>._resizing</c> CSS adjective on the root element.
@@ -432,7 +451,7 @@ public partial class CloudDataGridBody
     /// Compares cell values of the same type natively (numbers, dates, ...) and
     /// everything else as case-insensitive text. Nulls sort last.
     /// </summary>
-    private sealed class CellComparer : IComparer<object?>
+    internal sealed class CellComparer : IComparer<object?>
     {
         public static readonly CellComparer Instance = new();
 
@@ -524,10 +543,13 @@ public partial class CloudDataGridBody
     private bool HasMoreRows => Data != null && !_loadExhausted && Data.Rows.Count < Data.Total;
 
     /// <summary>Re-queries Virtualize after the data changed outside of scrolling (search, reload, sort).</summary>
-    public Task RefreshVirtualizeAsync() =>
-        PagingMode == CloudDataGridPagingMode.InfiniteScroll && _virtualize != null
-            ? _virtualize.RefreshDataAsync()
-            : Task.CompletedTask;
+    public Task RefreshVirtualizeAsync()
+    {
+        if (PagingMode != CloudDataGridPagingMode.InfiniteScroll || _virtualize == null)
+            return Task.CompletedTask;
+
+        return _virtualize.RefreshDataAsync();
+    }
 
     private async Task LoadMoreAsync()
     {
@@ -554,6 +576,8 @@ public partial class CloudDataGridBody
     /// <summary>
     /// Items provider for <see cref="CloudDataGridPagingMode.InfiniteScroll"/>.
     /// </summary>
+    private CloudDataGridDataResult? _lastData;
+
     private async ValueTask<ItemsProviderResult<CloudDataGridDisplayItem>> ProvideRowsAsync(ItemsProviderRequest request)
     {
         while (request.StartIndex + request.Count > DisplayItems.Count && HasMoreRows)
@@ -595,9 +619,11 @@ public partial class CloudDataGridBody
             string.Join('\u001F', CollapsedCategories.OrderBy(key => key, StringComparer.Ordinal)));
         bool viewChanged = viewSignature != _viewSignature;
 
-        if (signature != _dataSignature)
+        // A new result (the same size or not - a filter can swap rows one for one) is drawn again.
+        if (signature != _dataSignature || !ReferenceEquals(Data, _lastData))
         {
             _dataSignature = signature;
+            _lastData = Data;
             _loadExhausted = false;
 
             if (!_loadMorePending)
@@ -713,11 +739,13 @@ public partial class CloudDataGridBody
 
     private string HeadCellStyle(int columnIndex) => JoinStyles(
         $"width: {Px(GetColumnWidth(columnIndex))}",
+        GrowStyle(Columns[columnIndex]),
         Columns[columnIndex].HeaderStyle,
         PinnedStyle(columnIndex));
 
     private string CellStyle(int columnIndex, CloudDataGridCell? cell) => JoinStyles(
         $"width: {Px(GetColumnWidth(columnIndex))}",
+        GrowStyle(Columns[columnIndex]),
         Columns[columnIndex].Style,
         cell?.Style,
         PinnedStyle(columnIndex));
@@ -726,6 +754,8 @@ public partial class CloudDataGridBody
     {
         List<string> classes = [];
         AddPinnedClass(classes, column.Pinned);
+        if (AlignClass(column) is { } align) classes.Add(align);
+        if (column.Wrap) classes.Add("_wrap");
         if (!string.IsNullOrWhiteSpace(column.CssClass)) classes.Add(column.CssClass);
         if (!string.IsNullOrWhiteSpace(cell?.CssClass)) classes.Add(cell.CssClass);
         return string.Join(' ', classes);

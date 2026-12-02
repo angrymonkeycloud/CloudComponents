@@ -1,11 +1,10 @@
-/* Generated from LESS. Do not edit. */
 .cloudgrid {
   display: flex;
   flex-direction: column;
   width: 100%;
   color: var(--cloudcomponents-grid-color, var(--amc-color-text, #111111));
   font-size: var(--cloudcomponents-grid-font-size, var(--amc-font-small, 0.875rem));
-  --cloudcomponents-grid-row-height: 43px;
+  --cloudcomponents-grid-row-height: 38px;
   --cloudcomponents-grid-note-height: 24px;
   --cloudcomponents-grid-item-height: calc(var(--cloudcomponents-grid-row-height) + var(--cloudcomponents-grid-note-height, 0px));
   --cloudcomponents-grid-header-height: 40px;
@@ -13,6 +12,10 @@
 }
 .cloudgrid._full-height {
   height: 100%;
+}
+.cloudgrid:has(> .cloudgridfooter) ::deep .cloudgrid-table {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 .cloudgrid._busy ::deep .cloudgrid-head,
 .cloudgrid._busy ::deep .cloudgridheader {

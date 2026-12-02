@@ -80,10 +80,14 @@
                    LoadMoreText="@LoadMoreText"
                    OnPageChanged="@OnPageChanged"
                    OnSortChanged="@OnSortChanged"
+                   OnRowClick="@OnRowClick"
+                   ShowHead="@ShowHead"
                    OnResizingChanged="@OnBodyResizingChanged"
                    OnDraggingChanged="@OnBodyDraggingChanged" />
 
-    @* ── Footer (range info + pager) ────────────────────────────────────── *@
+    @* ── Footer (range info + pager); none when every row is shown at once ─ *@
+    @if (ShowFooter && PagingMode != CloudDataGridPagingMode.None)
+    {
     <CloudDataGridFooter Data="@_data"
                      PagingMode="@PagingMode"
                      RangeStart="@FooterRangeStart"
@@ -92,6 +96,7 @@
                      HasNextPage="@FooterHasNextPage"
                      SelectedCount="@FooterSelectedCount"
                      OnPageChanged="@OnPageChanged" />
+    }
 
 </div>
 

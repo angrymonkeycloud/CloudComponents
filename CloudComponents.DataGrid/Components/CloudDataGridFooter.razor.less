@@ -13,7 +13,11 @@
     min-height: @grid-footer-height;
     padding: 0 8px;
     font-size: 12px;
-    background-color: rgba(0, 0, 0, 0.04);
+    background-color: @grid-footer-background;
+    // The frame the table starts, closed round the pager.
+    border: 1px solid @grid-border-color;
+    border-top: 0;
+    border-radius: 0 0 @grid-radius @grid-radius;
 
     &-info {
         display: flex;

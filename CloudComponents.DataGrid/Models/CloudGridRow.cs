@@ -39,4 +39,16 @@ public class CloudDataGridRow
     /// Additional attributes (e.g. data-*) rendered on the row element.
     /// </summary>
     public Dictionary<string, object>? Attributes { get; set; }
+
+    /// <summary>The item the row shows, handed to the templates of columns made with <see cref="CloudDataGridColumn.For{TItem}"/>.</summary>
+    public object? Item { get; set; }
+
+    /// <summary>A row for <paramref name="item"/>: its cells are each column's <see cref="CloudDataGridColumn.ItemValue"/>.</summary>
+    public static CloudDataGridRow For<TItem>(TItem item, Guid id, IEnumerable<CloudDataGridColumn> columns, string? cssClass = null) => new()
+    {
+        Id = id,
+        Item = item,
+        CssClass = cssClass,
+        Cells = [.. columns.Select(column => column.ItemValue?.Invoke(item))]
+    };
 }

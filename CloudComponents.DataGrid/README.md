@@ -19,6 +19,7 @@ Production-ready Blazor data grid for .NET 11 with strongly typed models, server
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [Data flow (`DataProvider`)](#data-flow-dataprovider)
+  - [Local rows and typed columns](#local-rows-and-typed-columns)
 - [Component API](#component-api)
   - [`CloudDataGrid` parameters](#cloudgrid-parameters)
   - [`CloudDataGridHeaderOptions`](#cloudgridheaderoptions)
@@ -144,11 +145,44 @@ Add where needed:
 
 ## Data flow (`DataProvider`)
 
-`CloudDataGrid` always calls a required callback:
+`CloudDataGrid` gets its rows from one of two places: a `DataProvider` callback (the server pages, sorts and searches) or `Rows` the page already has (the grid does it).
 
 ```csharp
 Func<CloudDataGridDataRequest, Task<CloudDataGridDataResult?>> DataProvider
 ```
+
+### Local rows and typed columns
+
+When the page already holds its items, give them as `Rows` instead of a `DataProvider`. Columns made with `CloudDataGridColumn.For<TItem>` take the item's value (what is sorted, searched and exported) and, optionally, the markup of each cell: any Razor, buttons, inputs and components included.
+
+```razor
+<CloudDataGrid Columns="_columns" Rows="@_rows" PagingMode="CloudDataGridPagingMode.None"
+               HeightMode="CloudDataGridHeightMode.Auto" OnRowClick="Open" />
+
+@code {
+    private List<CloudDataGridColumn> _columns => _made ??=
+    [
+        CloudDataGridColumn.For<Brand>("Brand", brand => brand.Name, brand => @<strong>@brand.Name</strong>, width: 200, grow: 2),
+        CloudDataGridColumn.For<Brand>("Accounts", brand => brand.Accounts, width: 90, align: CloudDataGridAlign.End),
+        CloudDataGridColumn.For<Brand>(string.Empty, brand => null, brand => @<button @onclick="() => Remove(brand)">Remove</button>,
+            width: 120, align: CloudDataGridAlign.End, sortable: false, key: "actions")
+    ];
+
+    // Made again only when the list changes: a new list is shown again, the same one is not.
+    private List<CloudDataGridRow> _rows => [.. _brands.Select(brand => CloudDataGridRow.For(brand, brand.Id, _columns))];
+}
+```
+
+- A new `Rows` list replaces what is shown, keeping the person's search and sort. Pass the same list again and nothing is redrawn.
+- With `InfiniteScroll` or `None`, every local row is given to the grid at once: `InfiniteScroll` draws only those in view; "select all" means all of them.
+- Cell templates render from the page's state on every render, so a confirmation or a busy state in a row needs no new rows.
+- Rows are keyed by `Id`, so a row keeps its own inputs when the list is sorted or regrouped.
+
+Column layout: `Grow` (a share of the spare width, like `flex-grow`, so the grid fills its container), `Align` (`End` for numbers, tabular figures), `Wrap` (let text take more lines).
+
+Grid switches: `PagingMode.None` (every row, no pager), `ShowFooter="false"` (no range/pager bar), `ShowHead="false"` (no column head, for a short list whose rows say what they are), `OnRowClick` (a click anywhere on a row; a control in a cell that should not open the row stops the click with `@onclick:stopPropagation`).
+
+### `DataProvider`
 
 Called on:
 - initial load
@@ -513,7 +547,7 @@ The component uses scoped styles authored in `*.razor.less` and compiled to `*.r
 | Variable | Default |
 |---|---|
 | `--cloudcomponents-grid-font-size` | `14px` |
-| `--cloudcomponents-grid-row-height` | `32px` |
+| `--cloudcomponents-grid-row-height` | `38px` |
 | `--cloudcomponents-grid-color` | `#505050` |
 | `--cloudcomponents-grid-background` | `#fff` |
 | `--cloudcomponents-grid-accent-color` | `#000` |
@@ -521,6 +555,12 @@ The component uses scoped styles authored in `*.razor.less` and compiled to `*.r
 | `--cloudcomponents-grid-head-background` | `#f8f8f8` |
 | `--cloudcomponents-grid-hover-background` | `#e8e8e8` |
 | `--cloudcomponents-grid-selected-background` | `#f8f8f8` |
+| `--cloudcomponents-grid-radius` | `8px` (the frame round the table and pager) |
+| `--cloudcomponents-grid-frame-shadow` | `0 1px 2px rgba(24,24,27,.05)` |
+| `--cloudcomponents-grid-head-height` | `32px` |
+| `--cloudcomponents-grid-head-color` / `-head-font-size` / `-head-font-weight` | muted / `12px` / `500` |
+| `--cloudcomponents-grid-row-border-color` | the border color |
+| `--cloudcomponents-grid-cell-padding` | `0 12px` |
 
 Header-specific variables (`--cloudcomponents-grid-header-*`) fall back to matching `--cloudcomponents-grid-*` values.
 

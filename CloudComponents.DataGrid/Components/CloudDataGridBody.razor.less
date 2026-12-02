@@ -16,6 +16,9 @@
         overflow: auto;
         container-type: inline-size;
         background-color: @grid-body-background;
+        border: 1px solid @grid-border-color;
+        border-radius: @grid-radius;
+        box-shadow: @grid-frame-shadow;
         scrollbar-color: #505050 #fff;
         // No arbitrary max-height — Auto+MaxHeight is applied via inline style when needed.
     }
@@ -29,11 +32,12 @@
         flex: none;
         display: flex;
         box-sizing: border-box;
-        height: @grid-row-height;
+        height: @grid-head-height;
         min-width: max-content;
         background-color: @grid-head-background;
-        border-top: 1px solid @grid-border-color;
         border-bottom: 1px solid @grid-border-color;
+        color: @grid-head-color;
+        font-size: @grid-head-font-size;
     }
 
     &-headcell {
@@ -45,10 +49,19 @@
         box-sizing: border-box;
         min-width: 40px;
         height: 100%;
-        padding: 0 12px 0 6px;
-        font-weight: 600;
+        padding: @grid-cell-padding;
+        font-weight: @grid-head-font-weight;
         white-space: nowrap;
         overflow: hidden;
+
+        &._align-end {
+            justify-content: flex-end;
+            text-align: end;
+        }
+
+        &._align-center {
+            justify-content: center;
+        }
 
         span {
             overflow: hidden;
@@ -101,12 +114,14 @@
         align-items: center;
         justify-content: center;
         flex: none;
-        width: 40px;
+        width: 36px;
 
         input {
-            width: 16px;
-            height: 16px;
+            width: 14px;
+            height: 14px;
+            margin: 0;
             -webkit-appearance: checkbox;
+            accent-color: @grid-accent-color;
             cursor: pointer;
         }
     }
@@ -282,7 +297,15 @@
         height: @grid-row-height;
         min-width: 100%;
         background: @grid-body-background;
-        border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+        border-bottom: 1px solid @grid-row-border-color;
+
+        &:last-child {
+            border-bottom-color: transparent;
+        }
+
+        &._clickable {
+            cursor: pointer;
+        }
 
         &._with-note {
             height: @grid-item-height;
@@ -373,13 +396,28 @@
         box-sizing: border-box;
         min-width: 40px;
         height: 100%;
-        padding: 0 12px 0 6px;
+        padding: @grid-cell-padding;
         white-space: nowrap;
         overflow: hidden;
 
         span {
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+
+        &._align-end {
+            justify-content: flex-end;
+            text-align: end;
+            font-variant-numeric: tabular-nums;
+        }
+
+        &._align-center {
+            justify-content: center;
+        }
+
+        &._wrap {
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         img {

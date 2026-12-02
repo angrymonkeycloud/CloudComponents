@@ -22,5 +22,8 @@ public enum CloudDataGridPagingMode
     /// end of the loaded rows (no button, no custom JavaScript). The consumer
     /// should append the next page's rows to <c>Data.Rows</c>.
     /// </summary>
-    InfiniteScroll
+    InfiniteScroll,
+
+    /// <summary>Every row at once, with no pager: for lists already narrowed by the page around them.</summary>
+    None
 }

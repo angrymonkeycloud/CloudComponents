@@ -14,6 +14,8 @@
 
 <div class="cloudgrid-table" style="@TableStyle">
 
+    @if (ShowHead)
+    {
     <div class="cloudgrid-head">
 
         @if (AllowReordering)
@@ -33,7 +35,7 @@
             int columnIndex = i;
             CloudDataGridColumn column = Columns[columnIndex];
 
-            <div class="cloudgrid-headcell @HeadCellClasses(columnIndex)"
+            <div class="cloudgrid-headcell @HeadCellClasses(columnIndex) @AlignClass(column)"
                  style="@HeadCellStyle(columnIndex)"
                  @onclick="() => SortByAsync(columnIndex)">
 
@@ -55,6 +57,7 @@
             </div>
         }
     </div>
+    }
 
     <div class="cloudgrid-body @BodyClasses" style="@BodyStyle">
 
@@ -159,7 +162,7 @@
     </text>;
 
     private RenderFragment<CloudDataGridCategoryContext> RenderCategory => category => @<text>
-        <div class="cloudgrid-category @(category.IsExpanded ? "_expanded" : "_collapsed")">
+        <div @key="category.Key" class="cloudgrid-category @(category.IsExpanded ? "_expanded" : "_collapsed")">
             @if (AllowCategoryCollapse)
             {
                 <button type="button"
@@ -196,14 +199,15 @@
     </text>;
 
     private RenderFragment<CloudDataGridRow> RenderRow => row => @<text>
-        <div class="cloudgrid-row @RowClasses(row) @(!string.IsNullOrEmpty(row.Link) ? "_linked" : null)" style="@row.Style" data-id="@row.Id" @attributes="row.Attributes">
+        @* Keyed by the row's id: when rows move (sorting, a row leaving its group), each keeps its own inputs. *@
+        <div @key="row.Id" class="cloudgrid-row @RowClasses(row) @(!string.IsNullOrEmpty(row.Link) ? "_linked" : null) @(OnRowClick.HasDelegate ? "_clickable" : null)" style="@row.Style" data-id="@row.Id" @attributes="row.Attributes">
 
           @if (!string.IsNullOrEmpty(row.Link))
           {
               <a class="cloudgrid-rowlink" href="@row.Link" target="@LinkTarget" aria-label="Open record"></a>
           }
 
-          <div class="cloudgrid-rowmain" style="@row.Style">
+          <div class="cloudgrid-rowmain" style="@row.Style" @onclick="() => RowClickAsync(row)">
 
             @if (AllowReordering)
             {
@@ -218,7 +222,7 @@
 
             @if (AllowSelection)
             {
-                <div class="cloudgrid-check @UtilityPinnedClass" style="@UtilityPinnedStyle(AllowReordering ? 28 : 0)">
+                <div class="cloudgrid-check @UtilityPinnedClass" style="@UtilityPinnedStyle(AllowReordering ? 28 : 0)" @onclick:stopPropagation>
                     <input type="checkbox" checked="@IsRowSelected(row)" @onchange="() => ToggleRowAsync(row)" />
                 </div>
             }
