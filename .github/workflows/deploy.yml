@@ -27,10 +27,22 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: CloudComponents
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          path: CloudComponents
+
+      # The demo references CloudCommon as a project in the folder beside this repository.
+      - name: Checkout CloudCommon
+        uses: actions/checkout@v4
+        with:
+          repository: angrymonkeycloud/CloudCommon
+          path: CloudCommon
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -95,7 +107,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: publish/wwwroot
+          path: CloudComponents/publish/wwwroot
 
   deploy:
     runs-on: ubuntu-latest
