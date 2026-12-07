@@ -1,0 +1,134 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@*
+    Live log for the infinite scroll fill demo. Kept apart from the page so that adding an entry
+    re-renders only this log, never the grid (the grid's own timing is what is being watched).
+*@
+
+<div class="toolbar">
+    <span class="badge">Retrievals: @_entries.Count</span>
+    <span class="badge">Rows loaded: @(_entries.Count == 0 ? 0 : _entries[^1].Loaded) of @(_entries.Count == 0 ? 0 : _entries[^1].Total)</span>
+    <span class="badge">Rows drawn: @(_screen?.Drawn ?? 0)</span>
+    <span class="badge">Placeholders: @(_screen?.Placeholders ?? 0)</span>
+    <span class="badge" style="@(_screen?.Filled == true ? "color: var(--color-success, #1a7f37);" : "color: var(--color-danger, #c62828);")">
+        @(_screen?.Filled == true ? "Grid filled" : "Empty space below the rows")
+    </span>
+</div>
+
+<table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+    <thead>
+        <tr style="text-align: left; color: var(--color-text-muted);">
+            <th style="padding: 4px 8px;">#</th>
+            <th style="padding: 4px 8px;">At (ms)</th>
+            <th style="padding: 4px 8px;">Page</th>
+            <th style="padding: 4px 8px;">Kind</th>
+            <th style="padding: 4px 8px;">Rows returned</th>
+            <th style="padding: 4px 8px;">Rows loaded after</th>
+            <th style="padding: 4px 8px;">Took (ms)</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_entries.Count == 0)
+        {
+            <tr><td colspan="7" style="padding: 4px 8px; color: var(--color-text-muted);">Waiting for the first retrieval…</td></tr>
+        }
+        @foreach (Entry entry in _entries)
+        {
+            <tr style="border-top: 1px solid var(--color-border);">
+                <td style="padding: 4px 8px;">@entry.Number</td>
+                <td style="padding: 4px 8px;">@entry.At</td>
+                <td style="padding: 4px 8px;">@entry.Page</td>
+                <td style="padding: 4px 8px;">@(entry.IsAppend ? "Append" : "First page")</td>
+                <td style="padding: 4px 8px;"><strong>@entry.Returned</strong></td>
+                <td style="padding: 4px 8px;">@entry.Loaded / @entry.Total</td>
+                <td style="padding: 4px 8px;">@entry.Took</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    /// <summary>CSS selector of the element hosting the grid, to count its drawn rows.</summary>
+    [Parameter, EditorRequired] public string HostSelector { get; set; } = "";
+
+    private readonly List<Entry> _entries = [];
+    private readonly System.Diagnostics.Stopwatch _clock = new();
+    private IJSObjectReference? _module;
+    private Screen? _screen;
+    private PeriodicTimer? _timer;
+    private int _loaded;
+
+    public void Clear()
+    {
+        _entries.Clear();
+        _loaded = 0;
+        _screen = null;
+        _clock.Restart();
+        StateHasChanged();
+    }
+
+    public void Add(int page, bool isAppend, int returned, int total, long took)
+    {
+        _loaded = isAppend ? _loaded + returned : returned;
+        _entries.Add(new Entry(_entries.Count + 1, _clock.ElapsedMilliseconds, page, isAppend, returned, _loaded, total, took));
+        StateHasChanged();
+    }
+
+    protected override void OnInitialized() => _clock.Start();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/gridFillDemo.js");
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            return;
+        }
+
+        _timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        _ = WatchScreenAsync(_module, _timer);
+    }
+
+    // Counts the drawn rows four times a second until the page is left.
+    private async Task WatchScreenAsync(IJSObjectReference module, PeriodicTimer timer)
+    {
+        try
+        {
+            while (await timer.WaitForNextTickAsync())
+            {
+                Screen? screen = await module.InvokeAsync<Screen?>("measure", HostSelector);
+                if (screen != _screen)
+                {
+                    _screen = screen;
+                    StateHasChanged();
+                }
+            }
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or ObjectDisposedException or TaskCanceledException)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _timer?.Dispose();
+        try
+        {
+            if (_module != null)
+                await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private sealed record Entry(int Number, long At, int Page, bool IsAppend, int Returned, int Loaded, int Total, long Took);
+
+    private sealed record Screen(int Drawn, int Placeholders, bool Filled);
+}

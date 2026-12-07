@@ -259,6 +259,32 @@ public class CloudDataGridBodyPagingTests : DataGridTestBase
     }
 
     [Fact]
+    public async Task Filling_the_view_from_script_draws_the_rows_it_fetched()
+    {
+        CloudDataGridDataResult data = Result(NumberedRows(3), total: 3);
+
+        IRenderedComponent<CloudDataGridBody> cut = Render<CloudDataGridBody>(parameters =>
+        {
+            parameters.Add(body => body.Columns, Columns("Name"));
+            parameters.Add(body => body.Data, data);
+            parameters.Add(body => body.PagingMode, CloudDataGridPagingMode.InfiniteScroll);
+        });
+
+        cut.WaitForAssertion(() => Assert.Equal(3, FirstCells(cut).Count));
+        string lastShownId = cut.FindAll(".cloudgrid-row")[^1].GetAttribute("data-id")!;
+
+        // Rows that arrive without the grid rendering again: only the room check (cloudgrid.js) can bring them in, and
+        // Virtualize.RefreshDataAsync does not render on its own, so the fill has to.
+        data.Rows.AddRange(NumberedRows(2, firstId: 4));
+        data.Total = 5;
+
+        bool changed = await cut.InvokeAsync(() => cut.Instance.FillAsync(lastShownId));
+
+        Assert.True(changed);
+        cut.WaitForAssertion(() => Assert.Equal(["Row 1", "Row 2", "Row 3", "Row 4", "Row 5"], FirstCells(cut)));
+    }
+
+    [Fact]
     public async Task The_virtualizer_can_be_refreshed_without_error_in_every_mode()
     {
         IRenderedComponent<CloudDataGridBody> pages = Render<CloudDataGridBody>(parameters =>

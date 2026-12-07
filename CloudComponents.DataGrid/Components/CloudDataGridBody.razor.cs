@@ -2,6 +2,7 @@ using AngryMonkey.CloudComponents.DataGrid.Models;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.Web.Virtualization;
+using Microsoft.JSInterop;
 using System.Globalization;
 
 namespace AngryMonkey.CloudComponents.DataGrid.Components;
@@ -9,13 +10,16 @@ namespace AngryMonkey.CloudComponents.DataGrid.Components;
 /// <summary>
 /// Inner table component for <see cref="CloudDataGrid"/>: renders the column header row,
 /// data rows (with paging / infinite scroll / load-more), column-resize and row-drag
-/// shields — all without JavaScript interop.
+/// shields. The only JavaScript is the infinite-scroll room check (<c>watchRoom</c> in cloudgrid.js), which
+/// asks for the next page while the rows end above the bottom of the visible area.
 ///
 /// Owns: sorting, column resizing, row drag-and-drop, paging.
 /// Selection state is owned by <see cref="CloudDataGrid"/> and passed in as parameters.
 /// </summary>
-public partial class CloudDataGridBody
+public partial class CloudDataGridBody : IAsyncDisposable
 {
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
     #region Parameters
 
     /// <summary>Column definitions, in display order.</summary>
@@ -542,20 +546,42 @@ public partial class CloudDataGridBody
     /// <summary>More rows exist beyond the ones currently loaded (accumulating modes).</summary>
     private bool HasMoreRows => Data != null && !_loadExhausted && Data.Rows.Count < Data.Total;
 
-    /// <summary>Re-queries Virtualize after the data changed outside of scrolling (search, reload, sort).</summary>
-    public Task RefreshVirtualizeAsync()
+    /// <summary>
+    /// Re-queries Virtualize after the data changed outside of scrolling (search, reload, sort, filling the view) and
+    /// draws the answer. Virtualize.RefreshDataAsync fetches without rendering, and it cancels the request Virtualize
+    /// had in flight: called from outside a lifecycle method (cloudgrid.js asking to fill the view), the fetched rows
+    /// stayed undrawn and the cancelled request's placeholders stayed on screen until a scroll.
+    /// </summary>
+    public async Task RefreshVirtualizeAsync()
     {
         if (PagingMode != CloudDataGridPagingMode.InfiniteScroll || _virtualize == null)
-            return Task.CompletedTask;
-
-        return _virtualize.RefreshDataAsync();
-    }
-
-    private async Task LoadMoreAsync()
-    {
-        if (_loadMorePending || !HasMoreRows || !OnPageChanged.HasDelegate)
             return;
 
+        await _virtualize.RefreshDataAsync();
+        StateHasChanged();
+    }
+
+    private Task? _loadMoreTask;
+
+    /// <summary>
+    /// Loads the next page, or - while one is loading - waits for that one. Virtualize asks again before an earlier
+    /// request ends (a grid growing taller does): answering that request before the page was in drew empty
+    /// placeholder rows, and the earlier answer, cancelled, was never drawn - the rows stayed empty until a scroll.
+    /// </summary>
+    private Task LoadMoreAsync()
+    {
+        if (_loadMoreTask is { IsCompleted: false })
+            return _loadMoreTask;
+
+        if (!HasMoreRows || !OnPageChanged.HasDelegate)
+            return Task.CompletedTask;
+
+        _loadMoreTask = LoadNextPageAsync();
+        return _loadMoreTask;
+    }
+
+    private async Task LoadNextPageAsync()
+    {
         _loadMorePending = true;
         int rowsBefore = LoadedRows.Count;
 
@@ -578,7 +604,98 @@ public partial class CloudDataGridBody
     /// </summary>
     private CloudDataGridDataResult? _lastData;
 
+    private ElementReference _bodyElement;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<CloudDataGridBody>? _self;
+    private (string? LastShown, int Loaded)? _refreshedFor;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || PagingMode != CloudDataGridPagingMode.InfiniteScroll)
+            return;
+
+        // Best effort: without the check a tall grid still loads its next page on the first scroll.
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/AngryMonkey.CloudComponents.DataGrid/cloudgrid.js");
+            _self = DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("watchRoom", _bodyElement, _self);
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Called by cloudgrid.js when the rows end above the bottom of the visible area: draws the loaded rows not drawn
+    /// yet, or loads the next page. Answers whether anything changed, so the room is measured again after it - one page
+    /// at a time until the area is full or every row is in.
+    /// </summary>
+    [JSInvokable]
+    public async Task<bool> FillAsync(string? lastShownId)
+    {
+        if (PagingMode != CloudDataGridPagingMode.InfiniteScroll || _loadMorePending || _providing > 0)
+            return false;
+
+        CloudDataGridRow? lastLoaded = DisplayItems.LastOrDefault(item => item.Row != null)?.Row;
+
+        // Loaded rows below the last one drawn: Virtualize is asked again instead of loading another page. Once per
+        // state, so a Virtualize that keeps drawing the same rows cannot pull every page in.
+        // No row drawn at all (only placeholders) while rows are loaded counts as rows not drawn yet.
+        if (lastLoaded != null && !string.Equals(lastShownId, lastLoaded.Id.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            (string?, int) state = (lastShownId, LoadedRows.Count);
+            if (_refreshedFor == state)
+                return false;
+
+            _refreshedFor = state;
+            await RefreshVirtualizeAsync();
+            return true;
+        }
+
+        if (!HasMoreRows)
+            return false;
+
+        int before = LoadedRows.Count;
+        await LoadMoreAsync();
+        await RefreshVirtualizeAsync();
+        return LoadedRows.Count > before;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module != null)
+            {
+                await _module.InvokeVoidAsync("unwatchRoom", _bodyElement);
+                await _module.DisposeAsync();
+            }
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+
+        _self?.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    private int _providing;
+
     private async ValueTask<ItemsProviderResult<CloudDataGridDisplayItem>> ProvideRowsAsync(ItemsProviderRequest request)
+    {
+        _providing++;
+        try
+        {
+            return await ProvideRowsCoreAsync(request);
+        }
+        finally
+        {
+            _providing--;
+        }
+    }
+
+    private async ValueTask<ItemsProviderResult<CloudDataGridDisplayItem>> ProvideRowsCoreAsync(ItemsProviderRequest request)
     {
         while (request.StartIndex + request.Count > DisplayItems.Count && HasMoreRows)
         {

@@ -1,0 +1,137 @@
+@page "/grid/infinite-fill"
+@using System.Diagnostics
+@using AngryMonkey.CloudComponents.DataGrid
+@using AngryMonkey.CloudComponents.DataGrid.Models
+@using CloudComponents.Demo.Models
+@using CloudComponents.Demo.Services
+@using CloudComponents.Demo.Shared
+@inject SampleDataService Data
+
+<PageTitle>CloudDataGrid — Infinite Scroll Fill</PageTitle>
+
+<div class="page-header">
+    <h1>Infinite Scroll Fill</h1>
+    <p>
+        An <strong>InfiniteScroll</strong> grid with a fixed height keeps retrieving pages while there is empty space
+        under its rows, without waiting for a scroll. Make the pages small or the grid tall and watch each retrieval
+        in the log: the grid should end up <strong>filled</strong>, with no placeholder rows left.
+    </p>
+</div>
+
+<DemoResultCodeTabs>
+    <ResultContent>
+        <div class="card">
+            <h2 class="card-title">Fixed-height grid</h2>
+
+            <div class="toolbar">
+                <label>Rows per page:</label>
+                <select class="input" @bind="_pageSize" @bind:after="Reload">
+                    <option value="3">3</option>
+                    <option value="6">6</option>
+                    <option value="10">10</option>
+                    <option value="14">14</option>
+                    <option value="30">30</option>
+                </select>
+
+                <label>Grid height:</label>
+                <select class="input" @bind="_height" @bind:after="Reload">
+                    <option value="300">300px</option>
+                    <option value="500">500px</option>
+                    <option value="700">700px</option>
+                    <option value="900">900px</option>
+                </select>
+
+                <label>Server delay:</label>
+                <select class="input" @bind="_latency" @bind:after="Reload">
+                    <option value="0">None</option>
+                    <option value="250">250 ms</option>
+                    <option value="600">600 ms</option>
+                    <option value="1500">1.5 s</option>
+                </select>
+
+                <button class="btn" @onclick="Reload">Reload</button>
+            </div>
+
+            <div class="grid-host infinite-fill-host" style="height: @(_height)px; border: 2px dashed var(--border-color);">
+                <CloudDataGrid @key="_gridKey"
+                               Columns="_columns"
+                               DataProvider="LoadAsync"
+                               PagingMode="CloudDataGridPagingMode.InfiniteScroll"
+                               HeightMode="CloudDataGridHeightMode.FullHeight"
+                               RowsPerPage="_pageSize"
+                               RowHeight="40" />
+            </div>
+        </div>
+
+        <div class="card">
+            <h2 class="card-title">Retrievals</h2>
+            <p class="card-subtitle">
+                One line per call to the data provider. Rows drawn and placeholders are counted from the page four
+                times a second.
+            </p>
+            <InfiniteFillLog @ref="_log" HostSelector=".infinite-fill-host" />
+        </div>
+    </ResultContent>
+
+    <CodeContent>
+        <div class="card">
+            <h2 class="card-title">Usage</h2>
+            <pre class="code-snippet"><code>@_usageSnippet</code></pre>
+        </div>
+    </CodeContent>
+</DemoResultCodeTabs>
+
+@code {
+    private int _pageSize = 6;
+    private int _height = 700;
+    private int _latency = 250;
+    private int _gridKey;
+    private InfiniteFillLog? _log;
+
+    private readonly List<CloudDataGridColumn> _columns =
+    [
+        new() { Label = "Name", Key = "name", Width = 200 },
+        new() { Label = "Email", Key = "email", Width = 250 },
+        new() { Label = "Department", Key = "department", Width = 150 },
+        new() { Label = "Country", Key = "country", Width = 130 }
+    ];
+
+    private void Reload()
+    {
+        _log?.Clear();
+        _gridKey++;
+    }
+
+    private async Task<CloudDataGridDataResult?> LoadAsync(CloudDataGridDataRequest request)
+    {
+        int gridKey = _gridKey;
+        Stopwatch took = Stopwatch.StartNew();
+        CloudDataGridDataResult result = await Data.QueryAsync(request, ToRow, _latency);
+
+        // A grid replaced by Reload while its page was on the way is not logged.
+        if (gridKey == _gridKey)
+            _log?.Add(request.Page, request.IsAppend, result.Rows.Count, result.Total, took.ElapsedMilliseconds);
+        return result;
+    }
+
+    private static CloudDataGridRow ToRow(Person p) => new()
+    {
+        Id = p.Id,
+        Cells = [p.FullName, p.Email, p.Department, p.Country]
+    };
+
+    private readonly string _usageSnippet = """
+<div style="height: 700px">
+    <CloudDataGrid PagingMode="CloudDataGridPagingMode.InfiniteScroll"
+                   HeightMode="CloudDataGridHeightMode.FullHeight"
+                   RowsPerPage="6"
+                   DataProvider="@LoadAsync" ... />
+</div>
+
+@code {
+    // Called once per page until the grid is filled, then again as the person scrolls.
+    private async Task<CloudDataGridDataResult?> LoadAsync(CloudDataGridDataRequest request)
+        => await DataService.QueryAsync(request, ToRow);
+}
+""";
+}
