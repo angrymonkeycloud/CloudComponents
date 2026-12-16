@@ -340,6 +340,50 @@
     }
 }
 
+.map-load-failed {
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    padding: 24px;
+    background: @map-surface;
+    color: @map-text;
+    font-family: @map-font-family;
+    text-align: center;
+
+    &-message {
+        margin: 0;
+        max-width: 320px;
+        color: @map-muted;
+        font-size: 14px;
+        line-height: 1.45;
+    }
+
+    &-retry {
+        padding: 9px 18px;
+        border: 0;
+        border-radius: @map-button-normal-border-radius;
+        background: @map-button-normal-background;
+        color: @map-button-normal-color;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+
+        &:hover:not(:disabled) {
+            background: @map-button-hover-background;
+        }
+
+        &:disabled {
+            opacity: .6;
+            cursor: default;
+        }
+    }
+}
+
 .map-lock-toast {
     position: absolute;
     top: 12px;

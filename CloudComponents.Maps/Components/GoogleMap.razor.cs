@@ -20,6 +20,8 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     private DotNetObjectReference<GoogleMap>? _selfRef;
     private bool _isLocating;
     private bool _isInitializing = true;
+    private bool _loadFailed;
+    private bool _retryingLoad;
     private bool _showPermissionPrompt;
     private TaskCompletionSource<bool>? _permissionPromptTcs;
     private MapStyle _appliedStyle;
@@ -222,6 +224,13 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     [Parameter] public string LocationPromptConfirmText { get; set; } = "Allow";
     [Parameter] public string LocationPromptCancelText { get; set; } = "Cancel";
 
+    /// <summary>Shown in place of the map when Google's map script could not be reached.</summary>
+    [Parameter] public string LoadFailedMessage { get; set; } = "The map could not be loaded. Check your connection and try again.";
+
+    [Parameter] public string LoadRetryText { get; set; } = "Try again";
+
+    [Parameter] public string LoadRetryingText { get; set; } = "Loading...";
+
     [Parameter] public EventCallback OnMapReady { get; set; }
     [Parameter] public EventCallback<MapCoordinate> OnMapClick { get; set; }
     /// <summary>Double-click (or double-tap) on the map background, not on a marker. Both clicks also raise <see cref="OnMapClick"/>.</summary>
@@ -259,16 +268,35 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     {
         if (!firstRender) return;
 
+        _selfRef = DotNetObjectReference.Create(this);
+        await InitializeMapAsync();
+    }
+
+    /// <summary>
+    /// Loads Google's script and creates the map. When the script cannot be reached (a weak or blocked connection), the map shows
+    /// a "Try again" panel in its place instead of failing the page that holds it.
+    /// </summary>
+    private async Task InitializeMapAsync()
+    {
         // Render the map immediately so the user is never staring at a blank
         // surface. If geolocation is needed, we handle it asynchronously and
         // recenter the camera when (and if) coordinates arrive.
         var startView = InitialView ?? InitialMapView.World;
 
-        _selfRef = DotNetObjectReference.Create(this);
-        _module = await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
 
-        var options = BuildMapOptions(startView);
-        _controller = await _module.InvokeAsync<IJSObjectReference>("createMap", _selfRef, options);
+            var options = BuildMapOptions(startView);
+            _controller = await _module.InvokeAsync<IJSObjectReference>("createMap", _selfRef, options);
+        }
+        catch (JSException)
+        {
+            _loadFailed = true;
+            _isInitializing = false;
+            StateHasChanged();
+            return;
+        }
         _appliedStyle = Style;
         _styleParameter = Style;
         _appliedTrafficFlow = ShowTrafficFlow;
@@ -286,6 +314,26 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         // us an explicit initial view.
         if (InitialView is null && Locator is not null)
             _ = TryAutoLocateAsync();
+    }
+
+    private async Task RetryLoadAsync()
+    {
+        if (_retryingLoad) return;
+
+        _retryingLoad = true;
+        _loadFailed = false;
+        _isInitializing = true;
+        StateHasChanged();
+
+        try
+        {
+            await InitializeMapAsync();
+        }
+        finally
+        {
+            _retryingLoad = false;
+            StateHasChanged();
+        }
     }
 
     /// <summary>

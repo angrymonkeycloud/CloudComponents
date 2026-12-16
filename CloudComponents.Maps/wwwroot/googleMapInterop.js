@@ -1,5 +1,8 @@
 let googleLoader;
 
+// A phone on a weak connection often fails the first request for the script, so a failed load is tried again before the map gives up.
+const googleScriptRetryDelaysMs = [1500, 4000];
+
 function loadGoogleMaps(apiKey, language) {
     if (globalThis.google?.maps)
         return Promise.resolve(globalThis.google.maps);
@@ -7,8 +10,35 @@ function loadGoogleMaps(apiKey, language) {
     if (googleLoader)
         return googleLoader;
 
-    googleLoader = new Promise((resolve, reject) => {
-        const callbackName = `cloudGoogleMapsReady_${Date.now()}`;
+    // A failed load is forgotten, so the next map (or the map's "Try again") starts over instead of reusing the failure.
+    googleLoader = loadGoogleMapsWithRetries(apiKey, language).catch(error => {
+        googleLoader = undefined;
+        throw error;
+    });
+
+    return googleLoader;
+}
+
+async function loadGoogleMapsWithRetries(apiKey, language) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await injectGoogleMapsScript(apiKey, language);
+        }
+        catch (error) {
+            if (attempt >= googleScriptRetryDelaysMs.length)
+                throw error;
+
+            await new Promise(resolve => setTimeout(resolve, googleScriptRetryDelaysMs[attempt]));
+
+            if (globalThis.google?.maps)
+                return globalThis.google.maps;
+        }
+    }
+}
+
+function injectGoogleMapsScript(apiKey, language) {
+    return new Promise((resolve, reject) => {
+        const callbackName = `cloudGoogleMapsReady_${Date.now()}_${Math.random().toString(36).slice(2)}`;
         globalThis[callbackName] = () => {
             delete globalThis[callbackName];
             resolve(globalThis.google.maps);
@@ -28,11 +58,13 @@ function loadGoogleMaps(apiKey, language) {
 
         script.src = `https://maps.googleapis.com/maps/api/js?${query}`;
         script.async = true;
-        script.onerror = () => reject(new Error("Google Maps JavaScript API could not be loaded."));
+        script.onerror = () => {
+            delete globalThis[callbackName];
+            script.remove();
+            reject(new Error("Google Maps JavaScript API could not be loaded."));
+        };
         document.head.appendChild(script);
     });
-
-    return googleLoader;
 }
 
 function escapeHtml(value) {

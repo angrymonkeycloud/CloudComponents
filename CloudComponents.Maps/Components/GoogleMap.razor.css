@@ -26,7 +26,7 @@
   align-items: center;
   gap: 2px;
   width: max-content;
-  max-width: calc(min(210px, 55vw));
+  max-width: min(210px, 55vw);
   padding: 5px 10px 6px;
   color: #172033;
   font: 600 12px/1.25 system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -45,7 +45,7 @@
   bottom: 43px;
   left: 50%;
   width: max-content;
-  max-width: calc(min(180px, 48vw));
+  max-width: min(180px, 48vw);
   padding: 4px 8px;
   overflow: hidden;
   color: #172033;
@@ -175,13 +175,13 @@
   top: 10px;
   left: 10px;
   z-index: 7;
-  width: calc(min(190px, calc(100% - 60px)));
+  width: min(190px, calc(100% - 60px));
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   transition: width 0.15s ease;
 }
 .map-search:focus-within,
 .map-search._filled {
-  width: calc(min(340px, calc(100% - 60px)));
+  width: min(340px, calc(100% - 60px));
 }
 .map-search-box {
   position: relative;
@@ -291,6 +291,45 @@
   font-size: 11.5px;
   color: #777;
 }
+.map-load-failed {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--cloudcomponents-map-surface, var(--amc-color-surface, #ffffff));
+  color: var(--cloudcomponents-map-text, var(--amc-color-text, #111111));
+  font-family: var(--cloudcomponents-map-font-family, var(--amc-font-family, Inter, 'Segoe UI', system-ui, sans-serif));
+  text-align: center;
+}
+.map-load-failed-message {
+  margin: 0;
+  max-width: 320px;
+  color: var(--cloudcomponents-map-muted, var(--amc-color-muted, #505050));
+  font-size: 14px;
+  line-height: 1.45;
+}
+.map-load-failed-retry {
+  padding: 9px 18px;
+  border: 0;
+  border-radius: var(--cloudcomponents-button-normal-border-radius, var(--amc-button-normal-border-radius, 0.5rem));
+  background: var(--cloudcomponents-button-normal-background, var(--amc-button-normal-background, #525252));
+  color: var(--cloudcomponents-button-normal-color, var(--amc-button-normal-color, #ffffff));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.map-load-failed-retry:hover:not(:disabled) {
+  background: var(--cloudcomponents-button-hover-background, var(--amc-button-hover-background, #464646));
+}
+.map-load-failed-retry:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 .map-lock-toast {
   position: absolute;
   top: 12px;
@@ -305,7 +344,7 @@
   font-weight: 500;
   border-radius: 8px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-  max-width: calc(min(360px, calc(100% - 24px)));
+  max-width: min(360px, calc(100% - 24px));
   text-align: center;
   animation: lockToastIn 0.18s ease both;
 }

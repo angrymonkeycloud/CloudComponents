@@ -183,6 +183,14 @@
     {
         <div class="map-lock-toast" role="alert">@LockRestrictionMessage</div>
     }
+
+    @if (_loadFailed || _retryingLoad)
+    {
+        <div class="map-load-failed" role="alert">
+            <p class="map-load-failed-message">@LoadFailedMessage</p>
+            <button type="button" class="map-load-failed-retry" disabled="@_retryingLoad" @onclick="RetryLoadAsync">@(_retryingLoad ? LoadRetryingText : LoadRetryText)</button>
+        </div>
+    }
 </div>
 
 <PopupComp IsOpen="_showPermissionPrompt"
