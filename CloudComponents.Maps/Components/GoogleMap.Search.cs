@@ -47,6 +47,13 @@ public partial class GoogleMap
     /// <summary>Raised after the camera has moved to a search result the user selected.</summary>
     [Parameter] public EventCallback<MapSearchResult> OnSearchResultSelected { get; set; }
 
+    /// <summary>
+    /// Optional: sees each query as it is typed or pasted, before the place search runs. Return
+    /// <c>true</c> to take it over (for example a pasted map link); the box is then cleared and no
+    /// search is made. Return <c>false</c> to search as usual.
+    /// </summary>
+    [Parameter] public Func<string, Task<bool>>? SearchQueryHandler { get; set; }
+
     /// <summary>Current suggestions for the active query, in relevance order.</summary>
     public IReadOnlyList<MapSearchResult> SearchResults => _searchResults;
 
@@ -73,6 +80,13 @@ public partial class GoogleMap
             _searchDropdownOpen = false;
             _isSearching = false;
             StateHasChanged();
+            return;
+        }
+
+        if (SearchQueryHandler is not null && await SearchQueryHandler(query))
+        {
+            if (ReferenceEquals(_searchDebounceCts, cts))
+                ClearSearch();
             return;
         }
 
