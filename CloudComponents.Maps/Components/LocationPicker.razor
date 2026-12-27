@@ -77,8 +77,8 @@
 
                 @if (IsOutsideAllowedArea)
                 {
-                    @* The map moves anywhere, but a place outside the allowed countries cannot be used *@
-                    <p class="locationpicker-card-outside" role="alert">@OutsideAllowedText</p>
+                    @* The map moves anywhere; a place outside the allowed countries cannot be used, or is only pointed out *@
+                    <p class="locationpicker-card-outside @(AllowOutside ? "_note" : "")" role="alert">@OutsideAllowedText</p>
                 }
 
                 @if (ShowAddressActions && !_hostPlaced)
@@ -96,7 +96,7 @@
                             <button type="button" class="locationpicker-use" disabled="@(_resolving || _choosing || _address is null || IsOutsideAllowedArea)" @onclick="() => SelectAsync(true)">@UseLocationAndAddressText</button>
                             @if (ShowLocationOnlyAction)
                             {
-                                <button type="button" class="locationpicker-only" disabled="@(_resolving || _choosing || IsOutsideAllowedArea)" @onclick="() => SelectAsync(false)">@UseLocationOnlyText</button>
+                                <button type="button" class="locationpicker-only" disabled="@(_resolving || _choosing || IsRefused)" @onclick="() => SelectAsync(false)">@UseLocationOnlyText</button>
                             }
                         </div>
                     }

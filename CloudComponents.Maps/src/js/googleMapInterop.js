@@ -594,6 +594,7 @@ function attachMapEvents(controller) {
 
     addListener(controller, controller.map, "idle", () => {
         updateMarkerLabels(controller);
+        notifyViewChanged(controller);
         if (controller.options.addMarkerTrigger !== "center")
             return;
         const center = controller.map.getCenter();
@@ -641,6 +642,13 @@ function attachMapEvents(controller) {
         element.removeEventListener("touchend", cancelLongPress);
         element.removeEventListener("touchmove", cancelLongPress);
     };
+}
+
+// Tells the host which part of the map is on screen, so it can draw only the markers there
+function notifyViewChanged(controller) {
+    const bounds = controller.options.notifyViewChanged ? controller.map.getBounds()?.toJSON() : null;
+    if (bounds)
+        controller.dotNet.invokeMethodAsync("NotifyViewChangedAsync", bounds.south, bounds.west, bounds.north, bounds.east, controller.map.getZoom() ?? 0);
 }
 
 async function tryAddMarker(controller, latitude, longitude) {
@@ -700,8 +708,54 @@ async function createAdvancedMarker(controller, marker) {
         content.addEventListener("dblclick", doubleClickHandler);
     }
 
+    content?.classList.toggle("_detail", (controller.map.getZoom() ?? 0) >= controller.options.markerTitleMinZoom);
     controller.markers.set(marker.id, { marker: mapMarker, content, clickCleanup, doubleClickHandler, data: marker });
-    updateMarkerLabels(controller);
+}
+
+// One call for a whole change of markers: what is gone is removed, what is new or different is drawn, the rest is not touched
+function setMarkers(controller, removedIds, markers) {
+    for (const id of removedIds ?? [])
+        removeMarker(controller, id);
+    for (const marker of markers ?? []) {
+        removeMarker(controller, marker.id);
+        createAdvancedMarker(controller, marker);
+    }
+}
+
+// Keeps a point visible in the part of the map a panel at the bottom leaves free (covered: the share of the height it takes).
+// Without a zoom, a point already visible there does not move the map
+function showAbove(controller, latitude, longitude, covered, zoom) {
+    const map = controller.map;
+    const projection = map.getProjection();
+    const center = map.getCenter();
+    if (!projection || !center) {
+        map.setCenter({ lat: latitude, lng: longitude });
+        if (zoom != null) map.setZoom(zoom);
+        return;
+    }
+
+    const { width, height } = map.getDiv().getBoundingClientRect();
+    const scale = 2 ** (zoom ?? map.getZoom() ?? 0);
+    const point = projection.fromLatLngToPoint(new google.maps.LatLng(latitude, longitude));
+    const free = height * (1 - covered);
+
+    if (zoom == null) {
+        const from = projection.fromLatLngToPoint(center);
+        const x = width / 2 + (point.x - from.x) * scale;
+        const y = height / 2 + (point.y - from.y) * scale;
+        if (x >= 40 && x <= width - 40 && y >= Math.min(120, free / 2) && y <= free - 12)
+            return;
+    }
+
+    // A little under the middle of the free part: the search box is above, and a marker's label is over its point
+    const target = projection.fromPointToLatLng(new google.maps.Point(point.x, point.y + (height / 2 - free * .6) / scale), true);
+    markMovedByCode(controller);
+    if (zoom == null) {
+        map.panTo(target);
+        return;
+    }
+    map.setZoom(zoom);
+    map.setCenter(target);
 }
 
 function removeMarker(controller, id) {
@@ -1133,6 +1187,8 @@ export async function createMap(dotNet, options) {
         addMarker: marker => createAdvancedMarker(controller, marker),
         removeMarker: id => removeMarker(controller, id),
         clearMarkers: () => clearMarkers(controller),
+        setMarkers: (removedIds, markers) => setMarkers(controller, removedIds, markers),
+        showAbove: (latitude, longitude, covered, zoom) => showAbove(controller, latitude, longitude, covered, zoom),
         addRegion: region => addRegion(controller, region),
         addMergedRegion: region => addMergedRegion(controller, region),
         removeRegion: id => removeRegion(controller, id),

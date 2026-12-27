@@ -141,6 +141,23 @@ Then use the same typed map models and operations with `GoogleMap`:
 
 Google Geocoding returns administrative viewports rather than Azure Search Polygon geometry. `GoogleMap` therefore uses the returned viewport for zone and location-lock fallback outlines. For exact Google administrative shapes, configure data-driven boundary layers in the cloud map style attached to the Map ID.
 
+#### Many markers (`GoogleMap`)
+
+Draw only what is on screen instead of every marker:
+
+```razor
+<GoogleMap @ref="_map" OnViewChanged="DrawVisibleAsync" />
+
+@code {
+    private Task DrawVisibleAsync(MapViewport view) =>
+        _map!.SetMarkersAsync(_places.Where(place => view.Contains(place.Latitude, place.Longitude, 0.3)).Select(ToMarker));
+}
+```
+
+- `OnViewChanged` gives a `MapViewport` (`South`, `West`, `North`, `East`, `Zoom`) each time the map settles.
+- `SetMarkersAsync(markers)` makes these the map's markers and draws only the difference, so unchanged ones do not flicker.
+- `ShowAboveAsync(latitude, longitude, covered, zoom?)` shows a point above a panel covering that share of the map (0.5 for the lower half).
+
 ### 2) Import namespaces
 
 In component/page:
@@ -260,6 +277,7 @@ web view, `https://0.0.0.1/*` on Android, `app://0.0.0.1/*` on iOS) it runs on.
 | One finger pans on phones | on | `OneFingerPan` on `GoogleMap` |
 | Phone-sized map (under 480px): locate me moves to the top right, zoom buttons give way to pinching, the card takes the width | on | — |
 | Places in some countries only: the map still moves freely, a pin elsewhere says so (`OutsideAllowedText`) and cannot be used | off | `AllowedCountries`, or `GoogleMapsOptions.AllowedCountries` app-wide |
+| A pin outside those countries is only pointed out: its location can still be used, the address there cannot | off | `AllowOutside` |
 | Mouse wheel zooms without Ctrl or Shift (a popup or full-page map) | off | `ScrollWheelZoom` |
 | Street under the place on the card (off where the address keeps no street) | on | `ShowStreet` |
 | Map kept on bounds (no panning away) | off | `Bounds`, or `GoogleMapsOptions.Bounds` app-wide |

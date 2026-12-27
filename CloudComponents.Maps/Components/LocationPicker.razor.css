@@ -85,6 +85,9 @@
   font: 600 12px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: #b91c1c;
 }
+.locationpicker-card-outside._note {
+  color: #92400e;
+}
 .locationpicker-card-actions {
   display: flex;
   flex-wrap: wrap;

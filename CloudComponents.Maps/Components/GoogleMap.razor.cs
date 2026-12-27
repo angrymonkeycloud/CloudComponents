@@ -237,6 +237,11 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     [Parameter] public EventCallback<MapCoordinate> OnMapDoubleClick { get; set; }
     /// <summary>Touch press-and-hold (about half a second, without moving) on the map background. Touch devices use this instead of <see cref="OnMapDoubleClick"/>.</summary>
     [Parameter] public EventCallback<MapCoordinate> OnMapLongPress { get; set; }
+    /// <summary>
+    /// Raised each time the map settles (moved, zoomed, or first drawn, before <see cref="OnMapReady"/>) with what it shows, so
+    /// a host with many markers can draw only those on screen (<see cref="SetMarkersAsync"/>).
+    /// </summary>
+    [Parameter] public EventCallback<MapViewport> OnViewChanged { get; set; }
     [Parameter] public EventCallback<MapMarker> OnMarkerAdded { get; set; }
     [Parameter] public EventCallback<MapMarker> OnMarkerClick { get; set; }
     [Parameter] public EventCallback<MapMarker> OnMarkerRemoved { get; set; }
@@ -488,6 +493,7 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
         showMarkerLabelsBeforeTitleZoom = ShowMarkerLabelsBeforeTitleZoom,
         markerTitleMinZoom = MarkerTitleMinZoom,
         addMarkerTrigger = TriggerToString(AddMarkerTrigger),
+        notifyViewChanged = OnViewChanged.HasDelegate,
         interactive = Interactive,
         keepCenterOnZoom = KeepCenterOnZoom ?? AddMarkerTrigger == MarkerAddTrigger.CenterPin,
         zoomHintText = ZoomHintText,
@@ -567,6 +573,30 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
             _markersById[m.Id] = m;
             await c.InvokeVoidAsync("addMarker", m);
         }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="markers"/> the map's markers. Only the difference is drawn, in one call: a marker already on the
+    /// map and unchanged is not touched, so it does not flicker.
+    /// </summary>
+    public async Task SetMarkersAsync(IEnumerable<MapMarker> markers)
+    {
+        IJSObjectReference controller = EnsureController();
+        Dictionary<string, MapMarker> wanted = [];
+        foreach (MapMarker marker in markers)
+            wanted[marker.Id] = marker;
+
+        string[] removed = [.. _markersById.Keys.Where(id => !wanted.ContainsKey(id))];
+        MapMarker[] changed = [.. wanted.Values.Where(marker => !_markersById.TryGetValue(marker.Id, out MapMarker? drawn) || drawn != marker)];
+        if (removed.Length == 0 && changed.Length == 0)
+            return;
+
+        foreach (string id in removed)
+            _markersById.Remove(id);
+        foreach (MapMarker marker in changed)
+            _markersById[marker.Id] = marker;
+
+        await controller.InvokeVoidAsync("setMarkers", removed, changed);
     }
 
     public async Task RemoveMarkerAsync(string id)
@@ -748,6 +778,14 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     }
 
     /// <summary>
+    /// Shows a point in the part of the map that a panel over its bottom leaves free. <paramref name="covered"/> is the share of
+    /// the map's height the panel takes (0.5 for half). Without a <paramref name="zoom"/>, a point already visible there leaves
+    /// the map where it is.
+    /// </summary>
+    public async Task ShowAboveAsync(double latitude, double longitude, double covered, int? zoom = null) =>
+        await EnsureController().InvokeVoidAsync("showAbove", latitude, longitude, Math.Clamp(covered, 0, 0.9), zoom);
+
+    /// <summary>
     /// The address at a point, part by part, including the neighbourhood (<see cref="LocationAddress.Area"/>) and the
     /// street. Each part comes from the most precise result that has it. <c>null</c> when nothing is found.
     /// </summary>
@@ -909,6 +947,10 @@ public partial class GoogleMap : ComponentBase, IAsyncDisposable
     [JSInvokable]
     public Task NotifyMapLongPressAsync(double latitude, double longitude)
         => OnMapLongPress.InvokeAsync(new MapCoordinate(latitude, longitude));
+
+    [JSInvokable]
+    public Task NotifyViewChangedAsync(double south, double west, double north, double east, double zoom)
+        => OnViewChanged.InvokeAsync(new MapViewport(south, west, north, east, zoom));
 
     [JSInvokable]
     public async Task NotifyMapAddMarkerAsync(double latitude, double longitude)

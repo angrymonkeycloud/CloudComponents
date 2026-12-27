@@ -121,9 +121,15 @@ public partial class LocationPicker
     /// <summary>
     /// The countries a place may be chosen in (ISO codes, e.g. <c>LB</c>); falls back to
     /// <see cref="GoogleMapsOptions.AllowedCountries"/>, and none means anywhere. The map still moves freely: a pin elsewhere
-    /// shows <see cref="OutsideAllowedText"/> and cannot be used.
+    /// shows <see cref="OutsideAllowedText"/> and cannot be used, unless <see cref="AllowOutside"/>.
     /// </summary>
     [Parameter] public string[] AllowedCountries { get; set; } = [];
+
+    /// <summary>
+    /// Only points out a pin outside <see cref="AllowedCountries"/>: its location may still be used, without the address found
+    /// there. Near a border or on the coast the map can name the wrong country, or none.
+    /// </summary>
+    [Parameter] public bool AllowOutside { get; set; }
 
     [Parameter] public string OutsideAllowedText { get; set; } = "This place is outside the area you can choose";
 
@@ -138,7 +144,9 @@ public partial class LocationPicker
     private string[] EffectiveAllowedCountries =>
         AllowedCountries is { Length: > 0 } own ? own : GlobalOptions?.Value.AllowedCountries ?? [];
 
-    /// <summary>The pin is where no place may be chosen (outside <see cref="AllowedCountries"/>, or at sea).</summary>
+    private bool IsRefused => IsOutsideAllowedArea && !AllowOutside;
+
+    /// <summary>The pin is outside <see cref="AllowedCountries"/>, or at sea.</summary>
     public bool IsOutsideAllowedArea =>
         _placed && !_resolving && EffectiveAllowedCountries is { Length: > 0 } allowed
         && (_address?.CountryCode is not string code || !allowed.Contains(code, StringComparer.OrdinalIgnoreCase));
@@ -300,13 +308,16 @@ public partial class LocationPicker
         await OnAddressResolved.InvokeAsync(address);
 
         // Without the buttons every settled move is the choice, address included (never a place outside the allowed area)
-        if (!ShowAddressActions && !IsOutsideAllowedArea)
-            await OnLocationSelected.InvokeAsync(new LocationSelection(point, address, address is not null));
+        if (!ShowAddressActions && !IsRefused)
+        {
+            LocationAddress? usable = IsOutsideAllowedArea ? null : address;
+            await OnLocationSelected.InvokeAsync(new LocationSelection(point, usable, usable is not null));
+        }
     }
 
     private async Task SelectAsync(bool includeAddress)
     {
-        if (_pin is not MapCoordinate pin || _choosing || IsOutsideAllowedArea)
+        if (_pin is not MapCoordinate pin || _choosing || (includeAddress ? IsOutsideAllowedArea : IsRefused))
             return;
 
         LocationSelection selection = new(pin, includeAddress ? _address : null, includeAddress && _address is not null);
